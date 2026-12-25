@@ -64,6 +64,10 @@ Most commands are one lowercase letter. They only count at the start of a line o
 | `i x=1 w "one"` | If. More lines go under it with 2 more spaces. |
 | `e i x=2 w "two"` | Else if. More lines can go under it too. |
 | `e w "other"` | Else. More lines can go under it too. |
+| `x n 1,"one"\|2,"two"\|"many"` | Switch. Picks a value: `"one"` if `n` is 1, `"two"` if it's 2, else `"many"`. |
+| `concat name,"!"` | Adds text or one char to the end of other text. |
+| `clobber name,0,3,start` | Puts a part of some text in `start`. |
+| `startsWith` `find` | Checks how text starts, and finds text in other text. |
 | `j 1,6,roll` | A random number from 1 to 6. |
 | `z 100` | Waits 100 milliseconds. |
 | `k letter` | The key being pressed. |
@@ -72,11 +76,20 @@ Most commands are one lowercase letter. They only count at the start of a line o
 | `q sum=5 "it should be 5"` | Checks something in a test. |
 | `HALT` | Leaves the subroutine. In `main` that ends the program. It's the only word in capitals. |
 
+A switch goes anywhere a value goes. They can go inside each other too. A switch runs to the end of the line, so it needs brackets if something comes after it:
+
+```elm
+main:
+  foreach dogs in 0..4:
+    s size=x dogs 0,"no"|1,"one"|x dogs 2,"two"|"many" #[char,10]
+    w size,(x dogs 1," dog"|" dogs"),'\n'
+```
+
 To leave a loop early, put the loop in its own subroutine and use `HALT` there:
 
 ```elm
 --| finds where letter is in text, or -1
-find text::[char],letter::char,place::int:
+whereIs text::[char],letter::char,place::int:
   s place=0
   foreach other in text:
     i other=letter HALT
@@ -85,7 +98,7 @@ find text::[char],letter::char,place::int:
 
 main:
   s place #int
-  find "hello",'l',place
+  whereIs "hello",'l',place
   w place,'\n'               -- 2
 ```
 

@@ -224,6 +224,145 @@ texts:
   concat name,name
   q name="xx" "onto itself: ",name
 
+switches:
+  s seen #[int,40]
+  s text #[char,30]
+  s name="bob" #[char,8]
+  s yes #bool
+  s none #int
+  s spots=((1,2),(3,4)) #[spot,3,together]
+  foreach n in 0..4:
+    s seen[seen.len]=x n 1,10|2,20|30
+    concat text,x n 0,"no"|1,"one"|2,"two"
+    s size=x n 1,n+5|n*2 #int
+    s seen[seen.len]=size
+    i n=3 s seen[seen.len]=x name "bob",7|8
+      s seen[seen.len]=9
+    e s seen[seen.len]=x n 0,1
+  isSame seen,(30,0,1,10,6,null,20,4,null,30,6,7,9),yes
+  q yes&text="noonetwo" "cases, else and no else: ",seen.len,' ',text
+  s seen=null
+  s a=2,b=(x a 2,a+1|0),first=(x a 1,5|2,6|7)*2,last=first+1 #int
+  q a=2&b=3&first=12&last=13 "more on one line, in order: ",b,' ',first,' ',last
+  s a=5,b=x a 5,1|0
+  q b=1 "a is set before the switch looks at it: ",b
+  s:b=1 a=7,b=x a 7,33|44
+  q a=7&b=33 "in s: ",a,' ',b
+  s:b=1 a=8,b=x a 8,55|66
+  q a=7&b=33 "in s: that doesn't run: ",a,' ',b
+  s:a=7 c=x a 7,1|2 #int
+  s:a=8 d=x a 7,1|2 #int
+  q c=1&d=null "new ones in s: ",c,' ',d
+  s spots[(x a 7,1|0)].y=x spots[0].x 1,(x a 7,40|50)|60
+  q spots[1].y=40 "in places, and in each other: ",spots[1].y
+  s a=0
+  i (x b 33,3|4)=3 s a=1
+  e i (x b 33,true|false) s a=2
+  q a=1 "in an if: ",a
+  i (x b 32,true|34,true)|a=5 s a=3
+  e i (x b 33,"yes"|"no")="yes"&a=1 s a=4
+  q a=4 "in an else if, with more around it: ",a
+  q (x none null,true|false) "null is a case too"
+  q (x name "bo",1|"bobs",2|"bob",3)=3 "whole texts: ",x name "bob","right"|"wrong"
+  s x=3 #int
+  s x=x x 3,-x|x
+  q x=-3 "the name x still works: ",x
+  s text=x '|' '|',"a|b,c d"|"none"
+  q text="a|b,c d" "signs in quotes don't count: ",text
+  s a=2*x b 33,1+1|0
+  q a=4 "math around it: ",a
+  s yes=x (a=4&b=33) true,a=4|b=4
+  q yes "conditions as what it checks and gives"
+
+partsOfTexts:
+  s text="hello there" #[char,20]
+  s part #[char,5]
+  s same="abcdef" #[char,6]
+  s place #int
+  s yes,no #bool
+  clobber text,0,5,part
+  q part="hello" "the first 5: ",part
+  clobber text,6,8,part
+  q part="th"&part.len=2 "from the middle, and nothing stays from before: ",part
+  clobber text,2,11,part
+  q part="llo t"&part.len=5 "only as much as fits: ",part
+  clobber text,-3,2,part
+  q part="he" "from before the start: ",part
+  clobber text,9,99,part
+  q part="re" "past the end: ",part
+  clobber text,5,2,part
+  q part.len=0 "backwards: ",part
+  s part="x"
+  clobber text,null,4,part
+  q part.len=0 "from null: ",part
+  clobber same,2,5,same
+  q same="cde"&same.len=3 "a part of itself: ",same
+  startsWith text,"hell",yes
+  startsWith text,"help",no
+  q yes&no=false "hell and help"
+  startsWith part,"a",no
+  startsWith text,"",yes
+  q yes&no=false "an empty text starts with nothing, and everything does too"
+  startsWith same,"cdef",no
+  q no=false "it's shorter than what it should start with"
+  find text,"he",0,place
+  q place=0 "he: ",place
+  find text,"he",1,place
+  q place=7 "the next he: ",place
+  find text,"he",8,place
+  q place=-1 "no more he: ",place
+  find text,"ere",-5,place
+  q place=8 "at the end: ",place
+  find text,"erex",0,place
+  q place=-1 "almost at the end: ",place
+  find text,"e",null,place
+  q place=-1 "from null: ",place
+  find same,"cdefg",0,place
+  q place=-1 "longer than the text: ",place
+
+textOrOneChar:
+  s text="ab" #[char,4]
+  s letter='c',none #char
+  s texts=("","x") #[[char,3],2]
+  s out #[char,40]
+  concat text,letter
+  concat text,none
+  concat text,null
+  concat text,(none)
+  q text="abc"&text.len=3 "null adds nothing: ",text.len,' ',text
+  concat text,(letter)
+  concat text,'e'
+  q text="abcc"&text.len=4 "nothing when it's full: ",text
+  foreach n in 0..5:
+    concat texts[1],x n 1,'y'|3,"z"|4,'w'
+  q texts[1]="xyz"&texts[0]="" "in an array, with a switch: ",texts[1]
+  foreach one in "a<b>&":
+    concat out,x one '<',"&lt;"|'>',"&gt;"|'&',"&amp;"|one
+  q out="a&lt;b&gt;&amp;" "text for some letters, and else the letter: ",out
+
+switchesInSwitches:
+  s seen #[int,40]
+  s text,part #[char,40]
+  s texts=((x 1 2,"a"|"b"),("c")) #[[char,3],3]
+  s none #int
+  s yes #bool
+  foreach n in 0..4:
+    concat text,x n 1,"one"|x n 2,'2'|x n 3,"three"|'-'
+    s seen[seen.len]=x n 1,10|2,x n 2,20|3,30|40
+    s seen[seen.len]=1+x n 1,10|2*x n 2,3|4
+    s seen[seen.len]=(x n 1,10|2,20|30)+(x n 2,1|2)*2
+    s size=x n 1,(x n 1,7|8)|9 #int
+    s seen[seen.len]=size
+    s part=(x n 1,"ab"|"c")
+    concat part,(x n 1,'d'|"ef")
+    concat text,part
+  isSame seen,(null,9,34,9,10,11,14,7,20,7,22,9,null,9,34,9),yes
+  q yes "numbers: ",seen.len
+  q text="-cefoneabd2cefthreecef" "text and chars: ",text
+  q texts[0]="b"&texts[1]="c" "in a list: ",texts[0],texts[1]
+  i (x none 1,false|x none null,true|false) s none=5
+  q none=5 "in an if: ",none
+
 letters:
   s a='a',digit='7',quote='\'',none #char
   s number #int
@@ -1008,6 +1147,22 @@ refusedPrograms:
   s cases[cases.len]=("main:\n  i 1=1 \"a\"\n","x.halt:2: an if is: i condition command")
   s cases[cases.len]=("main:\n  i 1=1 nope 5\n","x.halt:2: there is no command called nope\n    nope 5")
   s cases[cases.len]=("main:\n  i 1=1 i 2=2\n","x.halt:2: an if is: i condition command")
+  s cases[cases.len]=("main:\n  w x 1 5\n","x.halt:2: a switch is: x value case,result|case,result|else")
+  s cases[cases.len]=("main:\n  w x 1 1,2|\n","x.halt:2: a switch is: x value case,result|case,result|else")
+  s cases[cases.len]=("main:\n  w x 1 ,2|3\n","x.halt:2: a switch is: x value case,result|case,result|else")
+  s cases[cases.len]=("main:\n  w x 1 1,2,3|4\n","x.halt:2: a switch is: x value case,result|case,result|else")
+  s cases[cases.len]=("main:\n  w x 1 1,2|3|4\n","x.halt:2: a switch is: x value case,result|case,result|else")
+  s cases[cases.len]=("main:\n  foreach n in 0..(x 1 1,5|7):\n    w n\n","x.halt:2: a loop can't have a switch in it")
+  s cases[cases.len]=("main:\n  w x 1 1,2|3\n  e w 5\n","x.halt:3: this isn't right after an i")
+  s cases[cases.len]=("main:\n  s a=x 1 1,2|3 #int\n  e w 5\n","x.halt:3: this isn't right after an i")
+  s cases[cases.len]=("main:\n  w x 1 1,2|3\n    w 5\n","x.halt:3: this is indented too far")
+  s cases[cases.len]=("main:\n  x 1 1,2|3\n","x.halt:2: there is no command called x")
+  s cases[cases.len]=("main:\n  s a=x 1 1,2|3\n","x.halt:2: a was never made")
+  s cases[cases.len]=("main:\n  concat 5,'a'\n","x.halt:2: this is int but needs [char]")
+  s cases[cases.len]=("main:\n  s t #[char,5]\n  concat t,err\n","x.halt:3: this needs [char], not err")
+  s cases[cases.len]=("main:\n  w x 1 1,x 2 2,7|8|9\n","x.halt:2: a switch is: x value case,result|case,result|else")
+  s cases[cases.len]=("main:\n  w x 1 1,2|x 2 2\n","x.halt:2: a switch is: x value case,result|case,result|else")
+  s cases[cases.len]=("main:\n  s t #[char,5]\n  clobber t,0,1\n","x.halt:3: clobber takes 4 arguments, but this has 3")
   s cases[cases.len]=("main:\n  i 1=1 foreach n in 0..3:\n  w 1\n","x.halt:2: there is nothing inside this")
   s cases[cases.len]=("f:\n  w 1\n","x.halt:1: there is no main")
   s cases[cases.len]=("main a::[char]:\n  w 1\n","x.halt:1: main can't take")
@@ -1026,7 +1181,7 @@ refusedPrograms:
     q start=one.error one.program,"should say ",one.error,", but it says ",state.error
 
 takenNames:
-  s words=("w","r","y","j","z","k","g","d","h","m","c","s","i","q","HALT","cls","int","null","foreach") #[[char,10],30]
+  s words=("w","r","y","j","z","k","g","d","h","m","c","s","i","q","HALT","cls","x","clobber","startsWith","find","int","null","foreach") #[[char,10],30]
   foreach word in words:
     s text,wanted #[char,200]
     concat text,word
@@ -1128,23 +1283,25 @@ deepBlocks:
   q state.error=""&state.lines.len=42 "40 ifs inside each other: ",state.lines.len,' ',state.error
 
 damagedPrograms:
-  s program="v:\n  x::int\n\nf a::int,b::[v,split] 9:\n  i a>1 f a-1,b\n  e s b[0].x=a*2\n\nmain:\n  s vs=((1),(2)) #[v,3,split]\n  f 3,vs\n  foreach V.x:\n    w V.x,\"ok\"\n" #[char,300]
-  -- the program without one of its letters is wrong or fine, but never a reason to give up
-  foreach missing in 0..150:
-    s state #compiler
-    s at=0 #int
-    s start #[char,40]
-    s state.fileName="x.halt"
-    foreach letter in program:
-      s:at!=missing state.source[state.source.len]=letter
-      s at=at+1
-    setUp state
-    readLines state
-    compileLines state
-    foreach letter in state.error[9..36]:
-      s start[start.len]=letter
-    q start!="the compiler made a mistake" "without letter ",missing,": ",state.error
-    q state.error!=""|state.file.len>1000 "without letter ",missing," there's no error and no program"
+  s programs=("v:\n  x::int\n\nf a::int,b::[v,split] 9:\n  i a>1 f a-1,b\n  e s b[0].x=a*2\n\nmain:\n  s vs=((1),(2)) #[v,3,split]\n  f 3,vs\n  foreach V.x:\n    w V.x,\"ok\"\n","main:\n  s x=2 #int\n  s t=x x 2,\"ab\"|\"c\" #[char,9]\n  i (x x 1,3|4)=4 w x t \"ab\",'|'|5\n  e w (x x-1 1,(x x 2,7|8)),x\n  s:x=2 x=x x 2,-x|1\n  concat t,x x -2,'d'\n  find t,\"b\",0,x\n  clobber t,x,9,t\n") #[[char,300],2]
+  foreach program in programs:
+    -- the program without one of its letters is wrong or fine, but never a reason to give up
+    foreach missing in 0..200:
+      s state #compiler
+      s at=0 #int
+      s start #[char,40]
+      s state.fileName="x.halt"
+      foreach letter in program:
+        s:at!=missing state.source[state.source.len]=letter
+        s at=at+1
+      setUp state
+      readLines state
+      compileLines state
+      foreach letter in state.error[9..36]:
+        s start[start.len]=letter
+      q start!="the compiler made a mistake" "without letter ",missing,": ",state.error
+      q state.error!=""|state.file.len>1000 "without letter ",missing," there's no error and no program"
+      q missing<program.len|state.error="" "with every letter: ",state.error
 
 -- ---------- parts of the compiler ----------
 
