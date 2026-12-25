@@ -11,8 +11,7 @@ spot:
 --| puts 1*2*...*n into result
 factorial n::int,result::int 20:
   s result=1
-  i n>1:
-    factorial n-1,result
+  i n>1 factorial n-1,result
     s result=result*n
 
 main:
@@ -54,14 +53,17 @@ main:
 
 ## Commands
 
-Most commands are one lowercase letter. They only count at the start of a line, so variables can have the same names.
+Most commands are one lowercase letter. They only count at the start of a line or after an `i` or `e`, so variables can have the same names.
 
 | Command | What it does |
 |---|---|
 | `w "hi ",name,'\n'` | Writes on the screen. |
 | `r line` | Reads a typed line. |
 | `y again` | Asks until it gets a yes or no, and saves it as a bool. |
-| `s` `i` `ei` `e` | Set, if, else if, else. |
+| `s x=5` | Sets something. |
+| `i x=1 w "one"` | If. More lines go under it with 2 more spaces. |
+| `e i x=2 w "two"` | Else if. More lines can go under it too. |
+| `e w "other"` | Else. More lines can go under it too. |
 | `j 1,6,roll` | A random number from 1 to 6. |
 | `z 100` | Waits 100 milliseconds. |
 | `k letter` | The key being pressed. |
@@ -77,8 +79,7 @@ To leave a loop early, put the loop in its own subroutine and use `HALT` there:
 find text::[char],letter::char,place::int:
   s place=0
   foreach other in text:
-    i other=letter:
-      HALT
+    i other=letter HALT
     s place=place+1
   s place=-1
 

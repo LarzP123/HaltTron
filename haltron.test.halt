@@ -67,8 +67,7 @@ wholeNumbers:
   q bad+1=err&bad*0=err&bad/2=err&bad^2=err "math with err"
   q b<c&b<=c&c>b&c>=4&b!=c&(b=c)=false&(b>c)=false "comparing"
   q none!=err&none!=0&(none<5)=false&(none>=5)=false&(bad<5)=false&(bad>5)=false "null and err have no order"
-  i none%2=0|none<5:
-    q false "null isn't even, and it isn't under 5"
+  i none%2=0|none<5 q false "null isn't even, and it isn't under 5"
   s none=big+1
   q none=err "saving a number that's too big: ",none
 
@@ -138,8 +137,7 @@ trueAndFalse:
   q (no@n@no)&(yes@n@no)=false "nor"
   q yes|no&no "& goes before |"
   q empty!=true&empty!=false "null isn't true or false"
-  i empty|err|empty=false:
-    q false "null and err don't run an i"
+  i empty|err|empty=false q false "null and err don't run an i"
   s:x=1 y=5
   q y=5 "a set that's true"
   s:x=2 y=6
@@ -153,24 +151,55 @@ branches:
   s seen #[int,6]
   s x=5,result=0 #int
   foreach n in 0..5:
-    i n=0:
-      s seen[seen.len]=10
-    ei n<3:
-      s seen[seen.len]=20
-    ei n=3:
-      s seen[seen.len]=30
+    i n=0 s seen[seen.len]=10
+    e i n<3 s seen[seen.len]=20
+    e i n=3 s seen[seen.len]=30
     e s seen[seen.len]=40
   isSame seen,(10,20,20,30,40),yes
-  q yes "i, ei and e"
-  i x>1:
-    i x>10:
-      s result=1
+  q yes "i, e i and e"
+  i x>1 i x>10 s result=1
     e s result=2
       s result=result+1
   e s result=9
   q result=3 "an i in an i gives ",result
 
 -- ---------- text ----------
+
+oneLineIfs:
+  s yes #bool
+  s seen #[int,20]
+  s text="a b" #[char,5]
+  s letter=' ' #char
+  foreach n in 0..6:
+    i n=0 s seen[seen.len]=10
+    e i n=1|n=2 s seen[seen.len]=20
+    e i n=3 s seen[seen.len]=30
+      s seen[seen.len]=31
+    e i n=4 foreach k in 0..2:
+        s seen[seen.len]=40+k
+    e s seen[seen.len]=50
+      s seen[seen.len]=51
+  isSame seen,(10,20,20,30,31,40,41,50,51),yes
+  q yes "i, e i and e, with one line and with more: ",seen.len
+  s seen=null
+  i seen.len=0 i err s seen[seen.len]=1
+    e i 5<4 s seen[seen.len]=2
+    e s seen[seen.len]=3
+      s seen[seen.len]=4
+    s seen[seen.len]=5
+  e s seen[seen.len]=6
+  isSame seen,(3,4,5),yes
+  q yes "an if with its own else, first in another if: ",seen.len
+  s seen=null
+  i text="a b"&letter=' ' s seen[0]=1,seen[1]=2
+  i text="b a" s seen[2]=3
+  i seen[0]=1&seen[1]=2 s seen[3]=4
+  isSame seen,(1,2,null,4),yes
+  q yes "spaces in quotes, and one if in another: ",seen.len
+  i err s seen[0]=9
+  e i null s seen[0]=8
+  e i 5>4 s seen[0]=7
+  q seen[0]=7 "null and err aren't true: ",seen[0]
 
 texts:
   s name="bob",same="bob",other="bot" #[char,8]
@@ -376,19 +405,16 @@ halves:
   s sum=0,half #int
   foreach n in -9..10:
     s here=n #int
-    i here%2=0:
-      s half=here/2
+    i here%2=0 s half=here/2
       q half*2=n "half of ",n," is ",half
       s here=here-1
       s half=here/2
       q half*2-here<2&here-half*2<2 "it's odd now, so ",here,"/2 gets cut off: ",half
       s sum=sum+1
-    ei here%6=3:
-      q here/3*3=here "a third of ",here," is ",here/3
+    e i here%6=3 q here/3*3=here "a third of ",here," is ",here/3
   q sum=9 "even ones from -9 to 9: ",sum
   s half=err
-  i half%2=0:
-    q 1=2 "err isn't even"
+  i half%2=0 q 1=2 "err isn't even"
 
 changedInPlace:
   s counts #[int,6]
@@ -438,6 +464,18 @@ itemsUsedAgain:
     sXor rows[n]=rows[0]
     s sum=sum+rows[n][0]+rows[0][1]
   q sum=107 "rows that move: ",sum
+  s sum=0,rows=((1,2),(3,4),(5,6))
+  foreach n in 0..3:
+    s sum=sum+rows[n][0]
+    s n=2-n
+    s sum=sum*10+rows[n][0]
+  q sum=1881 "the row changes with n: ",sum
+  s rows=((1,2),(3,4),(5,6)),sum=0
+  foreach n in 0..3:
+    s:rows[n][0]=null sum=sum+rows[n][1]+1
+    i n=0 s rows=((7,8),(9,9))
+      q rows[n][0]=7&rows[n][1]=8 "a new row in the same spot: ",rows[n][0]
+    e i n=2 q rows[n][0]=null&rows[n][1]=null&rows.len=2 "the array got shorter: ",rows[n][0]
 
 sameOnEveryTurn:
   s grid #[[int,5],4]
@@ -490,11 +528,9 @@ fourTurns:
     s:a[x]>=2&(b[x]<30|x=11) count=count+1,sum=sum-a[x]
   q count=6&sum=-66 "adding up what fits: ",count,' ',sum
   foreach x in 0..12:
-    i a[x]!=5:
-      s big=a[x]%8 #int
+    i a[x]!=5 s big=a[x]%8 #int
       s:big<=4 low=low+1
-      i x<9:
-        s:big>4 c[x]=0
+      i x<9 s:big>4 c[x]=0
         s:big<=4 c[x]=big
   isSame c,(1,4,0,2,-35,0,3,0,1,-440,-575,280),yes
   q yes&low=8 "only some of the four: ",c[4],' ',c[9],' ',low
@@ -583,13 +619,10 @@ movingPosition:
     s at=null
   q sum=err "null isn't a position: ",sum
   s at=3
-  i at>=0&at<4:
-    s at=at+1
+  i at>=0&at<4 s at=at+1
     q list[at]=1 "4 is the start again: ",list[at]
-  i at<4:
-    s at=0
-  ei at>=4:
-    s at=at*2147483
+  i at<4 s at=0
+  e i at>=4 s at=at*2147483
     s at=at*1000
   q at=err&list[at]=err "too big isn't a position: ",at
 
@@ -889,7 +922,7 @@ refusedPrograms:
   -- names
   s cases[cases.len]=("main:\n  w a\n","x.halt:2: a was never made")
   s cases[cases.len]=("main:\n  s a=1 #int\n  s a=2 #int\n","x.halt:3: a was already made in this block")
-  s cases[cases.len]=("main:\n  i true:\n    s a=1 #int\n  w a\n","x.halt:4: a was never made")
+  s cases[cases.len]=("main:\n  i true s a=1 #int\n  w a\n","x.halt:3: a was never made")
   s cases[cases.len]=("f:\n  w 1\nf:\n  w 2\nmain:\n  f\n","x.halt:3: there are two things called f")
   s cases[cases.len]=("f a::int,a::int:\n  w a\nmain:\n  f 1,2\n","x.halt:1: there are two arguments called a")
   s cases[cases.len]=("my-sub:\n  w 1\nmain:\n  w 1\n","x.halt:1: my-sub isn't a good name. Use letters, numbers and _")
@@ -957,10 +990,25 @@ refusedPrograms:
   s cases[cases.len]=("w 1\n","x.halt:1: only types and subroutines go here")
   -- blocks and main
   s cases[cases.len]=("main:\n  w 1\n  e w 2\n","x.halt:3: this isn't right after an i")
-  s cases[cases.len]=("main:\n  ei true:\n    w 2\n","x.halt:2: this isn't right after an i")
-  s cases[cases.len]=("main:\n  i true:\n    w 1\n  e:\n    w 2\n","x.halt:4: the code for e goes on the same line, like: e w \"no\"")
-  s cases[cases.len]=("main:\n  w 1:\n    w 2\n","x.halt:2: only i, ei, e, foreach and foreachpair can have lines inside them")
-  s cases[cases.len]=("main:\n  i true\n","x.halt:2: i needs a : at the end")
+  s cases[cases.len]=("main:\n  e i true w 2\n","x.halt:2: this isn't right after an i")
+  s cases[cases.len]=("main:\n  i true w 1\n  e i 1=1 w 2\n  w 3\n  e w 4\n","x.halt:5: this isn't right after an i")
+  s cases[cases.len]=("main:\n  i true w 1\n  ei 1=1 w 2\n","x.halt:3: there is no command called ei")
+  s cases[cases.len]=("main:\n  i true w 1\n  e i 1=1\n","x.halt:3: an else if is: e i condition command")
+  s cases[cases.len]=("main:\n  i true w 1\n  e i 1=1:\n    w 2\n","x.halt:3: an else if is: e i condition command")
+  s cases[cases.len]=("main:\n  i true w 1\n  e i 1=1 2=2 w 2\n","x.halt:3: an else if is: e i condition command")
+  s cases[cases.len]=("main:\n  i true w 1\n  e i 1=1 w 2\n      w 3\n","x.halt:4: this is indented too far")
+  s cases[cases.len]=("main:\n  w 1\n    w 2\n","x.halt:3: this is indented too far")
+  s cases[cases.len]=("main:\n  foreach n in 0..3\n    w n\n","x.halt:2: this has lines inside it, so it needs a : at the end")
+  s cases[cases.len]=("main:\n  i true w 1\n  e:\n    w 2\n","x.halt:3: the code for e goes on the same line, like: e w \"no\"")
+  s cases[cases.len]=("main:\n  w 1:\n    w 2\n","x.halt:2: only i, e, foreach and foreachpair can have lines inside them")
+  s cases[cases.len]=("main:\n  i true\n","x.halt:2: an if is: i condition command")
+  s cases[cases.len]=("main:\n  i true:\n    w 1\n","x.halt:2: an if is: i condition command")
+  s cases[cases.len]=("main:\n  i true: w 1\n","x.halt:2: an if is: i condition command")
+  s cases[cases.len]=("main:\n  i 1 = 1 w 1\n","x.halt:2: an if is: i condition command")
+  s cases[cases.len]=("main:\n  i 1=1 \"a\"\n","x.halt:2: an if is: i condition command")
+  s cases[cases.len]=("main:\n  i 1=1 nope 5\n","x.halt:2: there is no command called nope\n    nope 5")
+  s cases[cases.len]=("main:\n  i 1=1 i 2=2\n","x.halt:2: an if is: i condition command")
+  s cases[cases.len]=("main:\n  i 1=1 foreach n in 0..3:\n  w 1\n","x.halt:2: there is nothing inside this")
   s cases[cases.len]=("f:\n  w 1\n","x.halt:1: there is no main")
   s cases[cases.len]=("main a::[char]:\n  w 1\n","x.halt:1: main can't take")
   s cases[cases.len]=("main a::[int,3]:\n  w 1\n","x.halt:1: main can't take")
@@ -1011,7 +1059,7 @@ longLine:
   q start="x.halt:2: this line is" "a line that's too long: ",start
 
 acceptedPrograms:
-  s programs #[[char,300],20]
+  s programs #[[char,500],20]
   s programs[programs.len]="main:\n  w 1\n"
   s programs[programs.len]="-- a note\n\nmain:   \n\n  w 1   -- another\n\n"
   s programs[programs.len]="main:\n  w 1"
@@ -1021,6 +1069,8 @@ acceptedPrograms:
   s programs[programs.len]="main:\n  w \"\\\"\\\\\\n\\t\",'\\''\n"
   s programs[programs.len]="main:\n  w 1,2.5,'a',true,\"text\",null,err\n"
   s programs[programs.len]="main:\n  s a,b=(1,2) #[int,5]\n"
+  s programs[programs.len]="main:\n  s v8=((true,true,true),(true,true,true),(true,true,true)) #[[bool,3],3]\n  foreach n9 in 3..16:\n    s v10 #[[[float,5],5],4]\n    foreach n11 in 0..(n9/n9)-n9 2:\n      foreach x12 in v8[n9-3]:\n        s v10[n9][n11][4]=v10[7][n11][0]\n      s v13=((v10[n9][n9][n11]+v10[0][n9][1])*(v10[-2][4][n9]*0.1))*((v10[4][0][1]*v10[7][n9][n9])/v10[n9][n11][n11]) #float\n"
+  s programs[programs.len]="main:\n  s a #[[int,3],3]\n  foreach n in 0..3:\n    w \"a[n][ b[n][ b[n][\",a[n][0],a[n][1]\n"
   foreach text in programs:
     s state #compiler
     s state.fileName="x.halt",state.source=text
@@ -1068,20 +1118,17 @@ mostArguments:
 
 deepBlocks:
   s state #compiler
-  s state.fileName="x.halt",state.source="main:\n"
-  foreach depth in 1..42:
-    foreach space in 0..depth:
-      concat state.source,"  "
-    i depth<41:
-      concat state.source,"i true:\n"
-    e concat state.source,"w 1\n"
+  s state.fileName="x.halt",state.source="main:\n  "
+  foreach n in 0..40:
+    concat state.source,"i true "
+  concat state.source,"w 1\n"
   setUp state
   readLines state
   compileLines state
   q state.error=""&state.lines.len=42 "40 ifs inside each other: ",state.lines.len,' ',state.error
 
 damagedPrograms:
-  s program="v:\n  x::int\n\nf a::int,b::[v,split] 9:\n  i a>1:\n    f a-1,b\n  e s b[0].x=a*2\n\nmain:\n  s vs=((1),(2)) #[v,3,split]\n  f 3,vs\n  foreach V.x:\n    w V.x,\"ok\"\n" #[char,300]
+  s program="v:\n  x::int\n\nf a::int,b::[v,split] 9:\n  i a>1 f a-1,b\n  e s b[0].x=a*2\n\nmain:\n  s vs=((1),(2)) #[v,3,split]\n  f 3,vs\n  foreach V.x:\n    w V.x,\"ok\"\n" #[char,300]
   -- the program without one of its letters is wrong or fine, but never a reason to give up
   foreach missing in 0..150:
     s state #compiler
@@ -1138,14 +1185,14 @@ readingText:
 
 readingLines:
   s state #compiler
-  s state.source="a:\n  b\n  i c:\n    d\n  e x\nf:\n  g\n",state.fileName="x.halt"
+  s state.source="a:\n  b\n  i c d\n  e x\nf:\n  g\n",state.fileName="x.halt"
   setUp state
   readLines state
   checkLines state
   q state.error="" "no error, but it says: ",state.error
-  q state.lines.len=8 "e x is two lines, so 8 in all: ",state.lines.len
+  q state.lines.len=8 "i c d and e x are two lines each, so 8 in all: ",state.lines.len
   q state.lines[0].end=6&state.lines[2].end=4 "a and the i end at ",state.lines[0].end,' ',state.lines[2].end
-  q state.lines[3].depth=2&state.lines[6].number=6 "d is this deep, and f is on this line: ",state.lines[3].depth,' ',state.lines[6].number
+  q state.lines[3].depth=2&state.lines[6].number=5 "d is this deep, and f is on this line: ",state.lines[3].depth,' ',state.lines[6].number
 
 buildingProgram:
   s state #compiler
@@ -1164,7 +1211,7 @@ buildingProgram:
 
 callLimits:
   s state #compiler
-  s state.fileName="x.halt",state.source="fits n::int 200:\n  i n>1:\n    fits n-1\n    fits n-2\nstops n::int 60:\n  i n>1:\n    stops n-1\n    stops n-2\nmain:\n  fits 8\n  stops 8\n"
+  s state.fileName="x.halt",state.source="fits n::int 200:\n  i n>1 fits n-1\n    fits n-2\nstops n::int 60:\n  i n>1 stops n-1\n    stops n-2\nmain:\n  fits 8\n  stops 8\n"
   setUp state
   readLines state
   compileLines state
@@ -1176,12 +1223,11 @@ buildingTwice:
   s first #[char,50000]
   foreach turn in 0..2:
     s state #compiler
-    s state.fileName="x.halt",state.source="f a::int,b::float 9:\n  i a>1:\n    f a-1,b*2\n  e w a,b\nmain:\n  s l #[int,20]\n  foreach n in 0..20:\n    s l[n]=n*n\n  f 5,1.5\n  w l[3],\"ok\"\n"
+    s state.fileName="x.halt",state.source="f a::int,b::float 9:\n  i a>1 f a-1,b*2\n  e w a,b\nmain:\n  s l #[int,20]\n  foreach n in 0..20:\n    s l[n]=n*n\n  f 5,1.5\n  w l[3],\"ok\"\n"
     setUp state
     readLines state
     compileLines state
-    i turn=0:
-      s first=state.file
+    i turn=0 s first=state.file
     q state.file.len>1000&state.file=first "the same program always gives the same bytes"
 
 buildingTests:
