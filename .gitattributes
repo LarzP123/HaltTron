@@ -1,0 +1,3 @@
+*.halt linguist-language=Lua
+# Windows needs these line ends in .cmd files
+*.cmd text eol=crlf

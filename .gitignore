@@ -1,0 +1,4 @@
+docs/
+*.c
+*.exe
+!haltron.exe

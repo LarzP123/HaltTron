@@ -1,0 +1,3109 @@
+-- The Haltron compiler, written in Haltron.
+-- It turns prog.halt into prog.c, which gcc can build.
+-- use: haltron prog.halt
+--
+-- Steps: read the lines, find the types and subroutines, check them, write C.
+
+-- ---------- what the compiler keeps track of ----------
+
+--| one line of the program
+line:
+	--| its position in the list of lines
+	place::int
+	--| how many blocks it's inside
+	depth::int
+	--| its line number in the file
+	number::int
+	--| position of the first line after everything inside this one
+	end::int
+	--| the most characters in one line
+	text::[char,1000]
+
+--| one part of a type
+field:
+	--| the most characters in one name
+	name::[char,60]
+	type::int
+	--| how many bytes into the type it starts
+	offset::int
+
+--| a type, once its sizes are known
+typeInfo:
+	--| its position in the list of types
+	place::int
+	--| 0 int, 1 float, 2 char, 3 bool, 4 array, 5 a type from the program
+	kind::int
+	--| for an array: the type of its items
+	itemType::int
+	--| for an array: how many items fit, or 0 for any size
+	most::int
+	--| how many bytes it takes up
+	size::int
+	--| false for an array like [int], which could be any size
+	sized::bool
+	--| the most fields in one type
+	fields::[field,100]
+	--| the type written out, like [int,100]
+	text::[char,300]
+
+--| a type as written in the program
+typeDef:
+	name::[char,60]
+	--| the other name in "tree a", or empty
+	other::[char,60]
+	--| position of its first line
+	line::int
+	--| true while its size is being worked out
+	busy::bool
+
+--| one argument of a subroutine
+argument:
+	name::[char,60]
+	type::int
+	--| true if the subroutine changes it
+	changes::bool
+
+subroutine:
+	--| its position in the list of subroutines
+	place::int
+	name::[char,60]
+	--| position of its first line
+	line::int
+	hasArgs::bool
+	--| the most arguments a subroutine can take
+	args::[argument,50]
+	--| how many calls it can make, as written, or empty
+	limit::[char,1000]
+	--| 1 while looking for circles through it, 2 when finished
+	seen::int
+
+--| a built in command
+command:
+	--| its position in the list of commands
+	place::int
+	name::[char,12]
+	--| the type of each argument: 0 int, 1 float, 2 char, 3 bool, 4 text, 6 rows of ints
+	types::[int,4]
+	--| which arguments it changes
+	changes::[bool,4]
+
+--| one step of an expression, like the + in 2+3
+node:
+	--| number, fraction, letter, text, name, field, item, cast, minus, math, compare, logic or group
+	kind::[char,8]
+	--| position of the step on its left, or the only one it works on
+	left::int
+	--| position of the step on its right
+	right::int
+	--| for a group: the positions of the things in it
+	items::[int,500]
+	--| its name, sign or text
+	text::[char,1000]
+
+--| an expression that's being read
+reader:
+	text::[char,1000]
+	--| position of the next character
+	at::int
+
+variable:
+	--| its position in the list of variables
+	place::int
+	name::[char,60]
+	type::int
+	--| its name in the C code
+	code::[char,300]
+	--| C for its type
+	typeCode::[char,1000]
+	--| true if the C name points at it
+	isPointer::bool
+	--| true if the compiler knows how big it can get
+	known::bool
+
+--| what an expression turns into
+value:
+	--| a type, or -1 null, -2 err, -3 a group
+	type::int
+	--| the C code
+	code::[char,20000]
+	--| C for its type
+	typeCode::[char,1000]
+	--| true if it's a whole number written in the code, so 5 can be 5.0 too
+	isWritten::bool
+
+--| everything the compiler knows
+compiler:
+	fileName::[char,300]
+	--| the whole program, as written
+	source::[char,30000000]
+	--| the line being worked on, for errors
+	lineNumber::int
+	lineText::[char,1000]
+	--| the words on that line
+	words::[[char,1000],500]
+	--| true after the first error
+	failed::bool
+	--| the most lines of code
+	lines::[line,50000]
+	--| the most different types, counting each array size as its own
+	types::[typeInfo,3000]
+	--| the most types you can make
+	typeDefs::[typeDef,3000]
+	--| the most subroutines
+	subs::[subroutine,5000]
+	--| the most different names one subroutine can change
+	changed::[[char,60],2000]
+	commands::[command,50]
+	--| words that can't be used as names for types and subroutines
+	reserved::[[char,12],20]
+	--| the steps of the expressions on this line
+	nodes::[node,2000]
+	--| the most variables that can exist at once
+	variables::[variable,5000]
+	--| how many of those exist right now
+	variableCount::int
+	--| position of the first variable of the current block
+	blockStart::int
+	--| next number for a name in the C code
+	nextId::int
+	--| bytes used for arrays and types in this subroutine
+	frame::int
+	--| the biggest that got
+	frameMost::int
+	--| C for the inside of the current subroutine
+	out::[char,10000000]
+	--| how many tabs go in front of its lines
+	tabs::int
+	--| true if it needs a spot for done to jump to
+	usesDone::bool
+	--| C for all text in the program
+	literals::[char,10000000]
+	literalCount::int
+	--| true if an array asks to be split
+	usesSplit::bool
+	--| true if the program opens a window
+	usesWindow::bool
+	--| C for every subroutine
+	body::[char,30000000]
+	--| all the C code
+	file::[char,40000000]
+	--| C names for int, float, char and bool
+	typeNames::[[char,8],4]
+	--| the letter for each of those in the names of C functions
+	letters::[[char,8],4]
+	--| C for the null of each
+	nulls::[[char,8],4]
+	--| C for the err of each
+	errs::[[char,8],4]
+
+-- ---------- errors ----------
+
+--| shows an error. Only the first one counts
+fail state::compiler,message::[char]:
+	i state.failed:
+		done
+	s state.failed=true
+	p state.fileName,':',state.lineNumber,": ",message,"\n    ",state.lineText,'\n'
+
+--| an error with names in it. Each % in the message becomes the next text
+failWith state::compiler,message::[char],texts::[[char,20000]]:
+	failNumbers state,message,texts,(0)
+
+--| an error with names and numbers in it. Each $ becomes the next number
+failNumbers state::compiler,message::[char],texts::[[char,20000]],numbers::[int]:
+	s whole #[char,20000]
+	i state.failed:
+		done
+	fillIn state,whole,message,texts,numbers
+	fail state,whole
+
+--| an error with the names of one or two types in it
+failType state::compiler,message::[char],first::int,second::int:
+	s firstName,secondName #[char,1000]
+	i state.failed:
+		done
+	typeName state,first,firstName
+	typeName state,second,secondName
+	failWith state,message,(firstName,secondName)
+
+--| makes errors point at a line
+pointAt state::compiler,line::line:
+	s state.lineNumber=line.number,state.lineText=line.text
+
+-- ---------- text ----------
+
+--| adds text to the end of to
+addText state::compiler,to::[char],text::[char]:
+	i to.len+text.len>to.max:
+		fail state,"the program is too long"
+		done
+	concat to,text
+
+--| adds a whole number that isn't negative to the end of to
+addNumber to::[char],number::int 11:
+	s digits="0123456789" #[char]
+	i number>9:
+		addNumber to,number/10
+	s to[to.len]=digits[number%10]
+
+--| adds a pattern to the end of to. Each % becomes the next text, each $ the next number
+fillIn state::compiler,to::[char],pattern::[char],texts::[[char,20000]],numbers::[int]:
+	s nextText=0,nextNumber=0 #int
+	i to.len+pattern.len+numbers.len*11>to.max:
+		fail state,"the program is too long"
+		done
+	foreach letter in pattern:
+		i letter='%':
+			addText state,to,texts[nextText]
+			s nextText=nextText+1
+		ei letter='$':
+			addNumber to,numbers[nextNumber]
+			s nextNumber=nextNumber+1
+		e s to[to.len]=letter
+
+--| puts a filled in pattern in to
+build state::compiler,to::[char],pattern::[char],texts::[[char,20000]]:
+	s to=""
+	fillIn state,to,pattern,texts,(0)
+
+--| puts a pattern filled in with texts and numbers in to
+buildNumbers state::compiler,to::[char],pattern::[char],texts::[[char,20000]],numbers::[int]:
+	s to=""
+	fillIn state,to,pattern,texts,numbers
+
+--| adds some tabs to the end of to
+addTabs to::[char],count::int 200:
+	i count>0:
+		s to[to.len]='\t'
+		addTabs to,count-1
+
+--| writes one line of C for the current subroutine
+write state::compiler,text::[char]:
+	writeNumbers state,text,(""),(0)
+
+--| writes one line of C, with texts filled in
+writeWith state::compiler,pattern::[char],texts::[[char,20000]]:
+	writeNumbers state,pattern,texts,(0)
+
+--| writes one line of C, with texts and numbers filled in
+writeNumbers state::compiler,pattern::[char],texts::[[char,20000]],numbers::[int]:
+	addTabs state.out,state.tabs
+	fillIn state,state.out,pattern,texts,numbers
+	s state.out[state.out.len]='\n'
+
+--| copies the part of text from start up to end into part
+cut state::compiler,text::[char],start::int,end::int,part::[char]:
+	s part=""
+	i end-start>=part.max:
+		fail state,"this is too long"
+		done
+	foreach letter in text[start..end]:
+		s part[part.len]=letter
+
+--| sets yes to true if letter can be part of a name or number
+isName letter::char,yes::bool:
+	s yes=letter>='a'&letter<='z'|letter>='A'&letter<='Z'|letter>='0'&letter<='9'|letter='_'|letter>127
+
+--| finds the end of the name that begins at start
+findNameEnd text::[char],start::int,end::int:
+	s yes #bool
+	s end=start
+	foreach letter in text[start..text.len]:
+		isName letter,yes
+		i yes=false:
+			done
+		s end=end+1
+
+--| finds the quote that closes the one at start
+findQuoteEnd state::compiler,text::[char],start::int,end::int:
+	s quote=text[start] #char
+	s skip=false #bool
+	s end=start
+	foreach letter in text[start+1..text.len]:
+		s end=end+1
+		i skip:
+			s skip=false
+		ei letter='\\':
+			s skip=true
+		ei letter=quote:
+			done
+	fail state,"this quote is never closed"
+
+--| finds the bracket that closes the one at start
+findBracketEnd state::compiler,text::[char],start::int,end::int:
+	s open=text[start],shut=']' #char
+	s depth=0,at=start,next=start #int
+	s:open='(' shut=')'
+	foreach letter in text[start..text.len]:
+		i at=next:
+			i letter='"'|letter='\'':
+				findQuoteEnd state,text,at,next
+			ei letter=open:
+				s depth=depth+1
+			ei letter=shut:
+				s depth=depth-1
+				i depth=0:
+					s end=at
+					done
+			s next=next+1
+		s at=at+1
+	s end=text.len
+	failWith state,"this % is never closed",((open))
+
+--| if a quote or bracket begins at at, moves at to the one that closes it
+skipGroup state::compiler,text::[char],at::int,brackets::bool:
+	s start=at #int
+	i text[at]='"'|text[at]='\'':
+		findQuoteEnd state,text,start,at
+	ei brackets&(text[at]='('|text[at]='['):
+		findBracketEnd state,text,start,at
+
+--| finds the first sign that isn't in quotes or brackets, or -1. A sign is one or two characters
+findSign state::compiler,text::[char],sign::[char],place::int:
+	s at=0,next=0 #int
+	foreach letter in text:
+		i at=next:
+			i letter=sign[0]&(sign.len=1|text[at+1]=sign[1]):
+				s place=at
+				done
+			skipGroup state,text,next,true
+			s next=next+1
+		s at=at+1
+	s place=-1
+
+--| splits text at every mark that isn't in quotes. Unless the mark is a space, brackets count too
+split state::compiler,text::[char],mark::char,parts::[[char,1000]]:
+	s start=0,at=0,next=0 #int
+	s parts=null
+	foreach letter in text:
+		i at=next:
+			i letter=mark:
+				i parts.len>=parts.max-1:
+					fail state,"too many parts on one line"
+					done
+				cut state,text,start,at,parts[parts.len]
+				s start=at+1
+			e skipGroup state,text,next,mark!=' '
+			s next=next+1
+		s at=at+1
+	cut state,text,start,text.len,parts[parts.len]
+
+-- ---------- lines ----------
+
+--| cuts the program into lines
+readLines state::compiler:
+	s text #[char,5000]
+	s state.lineNumber=1
+	foreach letter in state.source:
+		i state.failed:
+			done
+		i letter='\n':
+			readLine state,text
+			s text="",state.lineNumber=state.lineNumber+1
+		ei text.len<text.max-1:
+			s text[text.len]=letter
+		e s state.lineText=text
+		  fail state,"this line is too long"
+	readLine state,text
+	foreach line in state.lines:
+		i state.failed:
+			done
+		checkLine state,line
+
+--| reads one line: its comment, its tabs and its code
+readLine state::compiler,text::[char]:
+	s codeEnd=text.len,size=0,start=0,depth=0,at=0,next=0 #int
+	s half=false #bool
+	s code #[char,1000]
+	s state.lineText=text
+	-- the code ends where a comment begins
+	foreach letter in text:
+		i at=next:
+			i letter='-'&text[at+1]='-':
+				s codeEnd=at
+				stop
+			skipGroup state,text,next,false
+			s next=next+1
+		s at=at+1
+	i state.failed:
+		done
+	-- size: where the code ends without the spaces after it
+	s at=0
+	foreach letter in text[0..codeEnd]:
+		s at=at+1
+		s:letter!=' '&letter!='\t' size=at
+	i size=0:
+		done
+	i size>=state.lineText.max:
+		fail state,"this line is too long"
+		done
+	cut state,text,0,size,state.lineText
+	-- half: after the first of two spaces
+	foreach letter in state.lineText:
+		i letter='\t'&half=false:
+			s depth=depth+1
+		ei letter=' '&half:
+			s depth=depth+1,half=false
+		ei letter=' ':
+			s half=true
+		e stop
+		s start=start+1
+	i half:
+		fail state,"indent with tabs, or 2 spaces under an e"
+	cut state,state.lineText,start,size,code
+	i code="e"|code="e:":
+		fail state,"the code for e goes on the same line, like: e p \"no\""
+	addLine state,depth,code
+
+--| adds a line. "e x" is an else with x inside it, so it becomes two lines
+addLine state::compiler,depth::int,text::[char] 2000:
+	s inside #[char,1000]
+	i text[0]='e'&text[1]=' ':
+		addLine state,depth,"e:"
+		cut state,text,2,text.len,inside
+		addLine state,depth+1,inside
+		done
+	i state.lines.len>=state.lines.max-1:
+		fail state,"the program is too long"
+		done
+	s state.lines[state.lines.len]=(state.lines.len,depth,state.lineNumber,0,text)
+
+--| finds what's inside a line, and checks how it's written
+checkLine state::compiler,line::line:
+	s end=line.place+1 #int
+	s hasColon=line.text[line.text.len-1]=':' #bool
+	pointAt state,line
+	i line.place=0&line.depth>0:
+		fail state,"this is indented under nothing"
+	i state.lines[end].depth>line.depth+1:
+		pointAt state,state.lines[end]
+		fail state,"this is indented too far"
+	foreach other in state.lines[end..state.lines.len]:
+		i other.depth<=line.depth:
+			stop
+		s end=end+1
+	s line.end=end
+	i hasColon&end=line.place+1:
+		fail state,"there is nothing inside this"
+	i hasColon=false&end>line.place+1:
+		fail state,"this has lines inside it, so it needs a : at the end"
+	openLine state,line
+	foreach word in state.words:
+		i word="":
+			fail state,"there is an extra space here"
+
+--| starts work on a line: splits it into words, without the : at its end
+openLine state::compiler,line::line:
+	s size=line.text.len #int
+	s text #[char,1000]
+	s:line.text[size-1]=':' size=size-1
+	cut state,line.text,0,size,text
+	split state,text,' ',state.words
+	s state.nodes=null
+	pointAt state,line
+
+-- ---------- types ----------
+
+--| adds a type if it isn't there yet, and puts its position in place
+newType state::compiler,type::typeInfo,place::int:
+	foreach known in state.types:
+		i known.text=type.text:
+			s place=known.place
+			done
+	i state.types.len>=state.types.max:
+		fail state,"too many types"
+		done
+	s place=state.types.len
+	s type.place=place
+	s state.types[place]=type
+
+--| finds a type the program made, or -1
+findTypeDef state::compiler,name::[char],place::int:
+	s place=0
+	foreach def in state.typeDefs:
+		i def.name=name:
+			done
+		s place=place+1
+	s place=-1
+
+--| splits a field or argument like x::int into its name and type
+splitField state::compiler,text::[char],name::[char],type::[char],ok::bool:
+	s colons,nameEnd,end #int
+	s ok=false
+	findSign state,text,"::",colons
+	s nameEnd=colons
+	s:colons<0 nameEnd=text.len
+	foreach letter in text[0..nameEnd]:
+		i letter='-':
+			fail state,"names can't have a - in them. A type goes after ::, like depth::int"
+			done
+	findNameEnd text,0,end
+	i colons<=0|end<colons|colons+2=text.len:
+		done
+	cut state,text,0,colons,name
+	cut state,text,colons+2,text.len,type
+	s ok=true
+
+--| turns a type as written into a position in state.types
+--| inside "tree a", other is the name a, and it stands for the type otherType
+getType state::compiler,text::[char],other::[char],otherType::int,place::int 100000:
+	s place=0
+	i state.failed:
+		done
+	i other!=""&text=other:
+		s place=otherType
+		done
+	foreach type in state.types[0..4]:
+		i type.text=text:
+			s place=type.place
+			done
+	i text[0]='[':
+		getArrayType state,text,other,otherType,place
+	e getNamedType state,text,other,otherType,place
+
+--| getType for text that isn't inside a type like "tree a"
+plainType state::compiler,text::[char],place::int:
+	getType state,text,"",0,place
+
+--| the part of getType for arrays, like [int,100]
+getArrayType state::compiler,text::[char],other::[char],otherType::int,place::int:
+	s shut,count,itemType,most=0,size=0 #int
+	s inside,written #[char,1000]
+	s parts #[[char,1000],10]
+	findBracketEnd state,text,0,shut
+	i shut+1<text.len:
+		failWith state,"there is something extra after the type %",(text)
+	cut state,text,1,shut,inside
+	split state,inside,',',parts
+	s count=parts.len
+	i count>1&parts[count-1]="split":
+		s count=count-1,state.usesSplit=true
+	i count>2:
+		fail state,"an array type is [type,size]"
+	i count=2:
+		foreach letter in parts[1]:
+			i letter<'0'|letter>'9':
+				fail state,"the size of an array has to be a plain number"
+		s most=parts[1]#int
+		i most=err|most<1:
+			fail state,"the size of an array has to be from 1 to 2147483645"
+	getType state,parts[0],other,otherType,itemType
+	i state.failed:
+		done
+	s sized=most>0&state.types[itemType].sized #bool
+	s:sized size=4+most*state.types[itemType].size
+	i size=err:
+		failWith state,"% is too big",(text)
+		done
+	i most>0:
+		buildNumbers state,written,"[%,$]",(state.types[itemType].text),(most)
+	e build state,written,"[%]",(state.types[itemType].text)
+	newType state,(0,4,itemType,most,size,sized,null,written),place
+
+--| the part of getType for types from the program, like tree[int]
+getNamedType state::compiler,text::[char],other::[char],otherType::int,place::int:
+	s nameEnd,defPlace,shut,inside=-1 #int
+	s name,given #[char,1000]
+	findNameEnd text,0,nameEnd
+	cut state,text,0,nameEnd,name
+	findTypeDef state,name,defPlace
+	i defPlace<0:
+		i name="str"|name="string":
+			failWith state,"there is no type called %. Text is an array of chars, like [char,100]",(name)
+		failWith state,"there is no type called %",(name)
+		done
+	i text[nameEnd]='[':
+		findBracketEnd state,text,nameEnd,shut
+		i shut!=text.len-1:
+			failWith state,"bad type %",(text)
+		cut state,text,nameEnd+1,text.len-1,given
+		getType state,given,other,otherType,inside
+	ei nameEnd<text.len:
+		failWith state,"bad type %",(text)
+	i state.failed=false:
+		buildType state,state.typeDefs[defPlace],inside,place
+
+--| works out the size and fields of a type from the program
+--| inside: for a type like "tree a", the type that a stands for, or -1
+buildType state::compiler,def::typeDef,inside::int,place::int:
+	s type=(0,5,0,0,0,true,null,def.name) #typeInfo
+	s oldNumber=state.lineNumber #int
+	s oldText=state.lineText #[char,1000]
+	i inside>=0&def.other="":
+		failWith state,"% doesn't take a type",(def.name)
+	i inside<0&def.other!="":
+		failWith state,"% needs a type, like %[int]",(def.name,def.name)
+	i state.failed:
+		done
+	i inside>=0:
+		build state,type.text,"%[%]",(def.name,state.types[inside].text)
+	foreach known in state.types:
+		i known.text=type.text:
+			s place=known.place
+			done
+	i def.busy:
+		pointAt state,state.lines[def.line]
+		failWith state,"% contains itself, so its size would be endless",(def.name)
+		done
+	s def.busy=true
+	foreach line in state.lines[def.line+1..state.lines[def.line].end]:
+		addField state,line,def.other,inside,type
+		i state.failed:
+			done
+	s def.busy=false,state.lineNumber=oldNumber,state.lineText=oldText
+	i type.size=err:
+		failWith state,"% is too big",(type.text)
+	newType state,type,place
+
+--| adds the field on a line to the end of a type
+addField state::compiler,line::line,other::[char],otherType::int,type::typeInfo:
+	s new #field
+	s written #[char,1000]
+	s ok #bool
+	pointAt state,line
+	i type.fields.len>=type.fields.max:
+		fail state,"too many fields"
+	splitField state,line.text,new.name,written,ok
+	getType state,written,other,otherType,new.type
+	i state.failed:
+		done
+	foreach known in type.fields:
+		i known.name=new.name:
+			failWith state,"there are two fields called %",(new.name)
+	i state.types[new.type].sized=false:
+		fail state,"an array in a type needs a size, like [int,100]"
+	s new.offset=type.size,type.size=type.size+state.types[new.type].size
+	s type.fields[type.fields.len]=new
+
+--| are two types the same, apart from array sizes?
+isAlike state::compiler,first::int,second::int,yes::bool 1000:
+	s yes=first=second
+	i yes=false&state.types[first].kind=4&state.types[second].kind=4:
+		isAlike state,state.types[first].itemType,state.types[second].itemType,yes
+
+--| can something of type given be used for an argument of type wanted?
+--| the first size can differ, but the items inside have to be the same size
+fitsArgument state::compiler,given::int,wanted::int,yes::bool:
+	s item=state.types[wanted].itemType #int
+	isAlike state,given,wanted,yes
+	i yes&state.types[wanted].kind=4&state.types[item].sized:
+		s yes=state.types[given].itemType=item
+
+--| is it an array of chars? Also works for null and err, which aren't
+isText state::compiler,type::int,yes::bool:
+	s yes=type>=0
+	s:yes yes=state.types[type].kind=4&state.types[type].itemType=2
+
+-- ---------- reading expressions ----------
+
+--| adds a step, and puts its position in place
+addNode state::compiler,kind::[char],left::int,right::int,text::[char],place::int:
+	i state.nodes.len>=state.nodes.max:
+		fail state,"this line is too long"
+		s place=0
+		done
+	s place=state.nodes.len
+	s state.nodes[place]=(kind,left,right,null,text)
+
+--| reads a whole expression, and puts the position of its last step in place
+parse state::compiler,text::[char],place::int 1000000:
+	s reader=(text,0) #reader
+	s rest #[char,1000]
+	s place=0
+	i text="":
+		fail state,"something is missing here"
+	i state.failed:
+		done
+	parseLevel state,reader,1,place
+	i reader.at<text.len:
+		cut state,text,reader.at,text.len,rest
+		failWith state,"I don't understand \"%\" in \"%\"",(rest,text)
+
+--| finds the sign that's next, if it belongs to this level
+--| levels: 1 is |, 2 is &, 3 compares, 4 is + and -, 5 is * / and %
+nextSign reader::reader,level::int,sign::[char]:
+	s first=reader.text[reader.at],second=reader.text[reader.at+1],third=reader.text[reader.at+2] #char
+	s sign=""
+	s:level=1&first='|' sign="|"
+	s:level=1&first='@'&second='x'&third='@' sign="@x@"
+	s:level=1&first='@'&second='n'&third='@' sign="@n@"
+	s:level=2&first='&' sign="&"
+	s:level=3&(first='<'|first='>'|first='=') sign[0]=first
+	s:level=3&second='='&(first='!'|first='<'|first='>') sign[0]=first,sign[1]=second
+	s:level=4&(first='+'|first='-') sign[0]=first
+	s:level=5&(first='*'|first='/'|first='%') sign[0]=first
+
+--| reads everything that belongs together at this level. Higher levels go first, like * before +
+parseLevel state::compiler,reader::reader,level::int,place::int 1000000:
+	i level>5:
+		parsePower state,reader,place
+		done
+	parseLevel state,reader,level+1,place
+	parseSigns state,reader,level,place
+
+--| reads each sign of this level with what's after it. place already has what's before it
+parseSigns state::compiler,reader::reader,level::int,place::int 1000000:
+	s sign #[char,3]
+	s kind="math" #[char,8]
+	s left=place,right #int
+	nextSign reader,level,sign
+	i sign=""|state.failed:
+		done
+	s:level<3 kind="logic"
+	s:level=3 kind="compare"
+	s reader.at=reader.at+sign.len
+	parseLevel state,reader,level+1,right
+	addNode state,kind,left,right,sign,place
+	i level!=3:
+		parseSigns state,reader,level,place
+
+--| reads a minus or a power
+parsePower state::compiler,reader::reader,place::int 1000000:
+	s left,right #int
+	i reader.text[reader.at]='-':
+		s reader.at=reader.at+1
+		parsePower state,reader,left
+		addNode state,"minus",left,0,"",place
+		done
+	parseThing state,reader,place
+	i reader.text[reader.at]='^':
+		s reader.at=reader.at+1,left=place
+		parsePower state,reader,right
+		addNode state,"math",left,right,"^",place
+
+--| reads one thing: a number, a name, text or a group, with any .field [item] and #type after it
+parseThing state::compiler,reader::reader,place::int:
+	s letter=reader.text[reader.at] #char
+	s found=false,canBeName #bool
+	s end #int
+	s text #[char,1000]
+	isName letter,canBeName
+	i letter>='0'&letter<='9':
+		parseNumber state,reader,place,found
+	i letter='"'|letter='\'':
+		parseQuote state,reader,place
+	ei letter='(':
+		parseGroup state,reader,place
+	ei found=false&canBeName:
+		findNameEnd reader.text,reader.at,end
+		cut state,reader.text,reader.at,end,text
+		addNode state,"name",0,0,text,place
+		s reader.at=end
+	ei found=false&letter=null:
+		failWith state,"something is missing at the end of \"%\"",(reader.text)
+	ei found=false:
+		cut state,reader.text,reader.at,reader.text.len,text
+		failWith state,"I don't understand \"%\"",(text)
+	parseAfter state,reader,place
+
+--| tries to read a number. found is false if this is a name instead
+parseNumber state::compiler,reader::reader,place::int,found::bool:
+	s end=reader.at #int
+	s hasDot=false,isDot,isDigit #bool
+	s text #[char,1000]
+	foreach letter in reader.text[reader.at..reader.text.len]:
+		s isDigit=letter>='0'&letter<='9'
+		s isDot=letter='.'&hasDot=false&reader.text[end+1]>='0'&reader.text[end+1]<='9'
+		i isDigit=false&isDot=false:
+			stop
+		s:isDot hasDot=true
+		s end=end+1
+	isName reader.text[end],found
+	s found=found=false
+	i found=false:
+		done
+	cut state,reader.text,reader.at,end,text
+	s reader.at=end
+	i hasDot:
+		addNode state,"fraction",0,0,text,place
+		done
+	addNode state,"number",0,0,text,place
+	i text#int=err:
+		failWith state,"% is too big for an int",(text)
+
+--| reads text or a char in quotes
+parseQuote state::compiler,reader::reader,place::int:
+	s quote=reader.text[reader.at] #char
+	s shut #int
+	s skip=false #bool
+	s text #[char,1000]
+	findQuoteEnd state,reader.text,reader.at,shut
+	i state.failed:
+		done
+	foreach letter in reader.text[reader.at+1..shut]:
+		i skip:
+			s skip=false
+			i letter='n':
+				s text[text.len]='\n'
+			ei letter='t':
+				s text[text.len]='\t'
+			ei letter='\\'|letter='\''|letter='"':
+				s text[text.len]=letter
+			e failWith state,"\\% isn't a thing. Use \\n \\t \\\\ \\' or \\\"",((letter))
+		ei letter='\\':
+			s skip=true
+		e s text[text.len]=letter
+	s reader.at=shut+1
+	i quote='"':
+		addNode state,"text",0,0,text,place
+		done
+	i text.len!=1:
+		fail state,"single quotes hold exactly one char. Use \" for text"
+	addNode state,"letter",0,0,text,place
+
+--| reads things in ( )
+parseGroup state::compiler,reader::reader,place::int:
+	s shut #int
+	s inside #[char,1000]
+	findBracketEnd state,reader.text,reader.at,shut
+	cut state,reader.text,reader.at+1,shut,inside
+	addNode state,"group",0,0,"",place
+	parseItems state,inside,state.nodes[place].items
+	s reader.at=shut+1
+
+--| reads each thing in a group, and adds its position to items
+parseItems state::compiler,text::[char],items::[int] 1000:
+	s comma #int
+	s first,rest #[char,1000]
+	findSign state,text,",",comma
+	i comma<0:
+		parse state,text,items[items.len]
+		done
+	cut state,text,0,comma,first
+	cut state,text,comma+1,text.len,rest
+	parse state,first,items[items.len]
+	i state.failed=false:
+		parseItems state,rest,items
+
+--| reads any .field [item] and #type after a thing. place already has the thing
+parseAfter state::compiler,reader::reader,place::int 1000000:
+	s letter=reader.text[reader.at] #char
+	s left=place,right,end,dots #int
+	s text #[char,1000]
+	i state.failed:
+		done
+	i letter='#'|letter='.'&reader.text[reader.at+1]!='.':
+		findNameEnd reader.text,reader.at+1,end
+		i end=reader.at+1:
+			failWith state,"a name is missing after %",((letter))
+		cut state,reader.text,reader.at+1,end,text
+		s reader.at=end
+		i letter='#':
+			addNode state,"cast",left,0,text,place
+		e addNode state,"field",left,0,text,place
+	ei letter='[':
+		findBracketEnd state,reader.text,reader.at,end
+		cut state,reader.text,reader.at+1,end,text
+		findSign state,text,"..",dots
+		i dots>=0:
+			fail state,"only foreach can use part of an array, like: foreach x in nums[2..5]:"
+		parse state,text,right
+		addNode state,"item",left,right,"",place
+		s reader.at=end+1
+	e done
+	parseAfter state,reader,place
+
+-- ---------- subroutines ----------
+
+--| finds a subroutine, or -1
+findSub state::compiler,name::[char],place::int:
+	foreach sub in state.subs:
+		i sub.name=name:
+			s place=sub.place
+			done
+	s place=-1
+
+--| finds a built in command, or -1
+findCommand state::compiler,name::[char],place::int:
+	foreach command in state.commands:
+		i command.name=name:
+			s place=command.place
+			done
+	s place=-1
+
+--| gets the first word of a line
+firstWord line::line,word::[char]:
+	s word=""
+	foreach letter in line.text:
+		i letter=' '|letter=':':
+			done
+		s word[word.len]=letter
+
+--| could this line be a field of a type?
+isField state::compiler,line::line,yes::bool:
+	s name #[char,60]
+	s type #[char,1000]
+	s yes=false
+	i line.end!=line.place+1:
+		done
+	foreach letter in line.text:
+		i letter=' '|letter='\''|letter='"'|letter='('|letter='=':
+			done
+	splitField state,line.text,name,type,yes
+
+--| fails if a name for a type or subroutine is bad or already used
+checkName state::compiler,name::[char]:
+	s end,def,sub #int
+	findNameEnd name,0,end
+	i end<name.len:
+		failWith state,"% isn't a good name. Use letters, numbers and _",(name)
+	i name="str"|name="string":
+		failWith state,"% can't be a name. Text is an array of chars, like [char,100]",(name)
+	i name.len>=60:
+		fail state,"this name is too long"
+	foreach word in state.reserved:
+		i word=name:
+			failWith state,"% is already part of the language",(name)
+	findTypeDef state,name,def
+	findSub state,name,sub
+	i def>=0|sub>=0:
+		failWith state,"there are two things called %",(name)
+
+--| finds every type and subroutine
+findDeclarations state::compiler:
+	s next=0,place #int
+	foreach line in state.lines:
+		i line.place=next&state.failed=false:
+			s next=line.end
+			addDeclaration state,line
+	i state.failed:
+		done
+	foreach def in state.typeDefs:
+		i def.other="":
+			pointAt state,state.lines[def.line]
+			plainType state,def.name,place
+	foreach sub in state.subs:
+		i state.failed=false:
+			readArgs state,sub
+
+--| adds the type or subroutine that starts on a line. It's a type if everything in it is a field
+addDeclaration state::compiler,line::line:
+	s allFields=true,yes,hasArgs=false #bool
+	s name,other,limit #[char,1000]
+	s colons,most=1 #int
+	pointAt state,line
+	i line.end=line.place+1:
+		fail state,"only types and subroutines go here. Did you forget to indent this?"
+	foreach inner in state.lines[line.place+1..line.end]:
+		pointAt state,inner
+		isField state,inner,yes
+		s:yes=false allFields=false
+	openLine state,line
+	s name=state.words[0]
+	checkName state,name
+	i state.failed:
+		done
+	i allFields:
+		i state.words.len>2:
+			fail state,"a type is its name, and maybe one more name"
+		i state.typeDefs.len>=state.typeDefs.max:
+			fail state,"too many types"
+			done
+		s:state.words.len>1 other=state.words[1]
+		s state.typeDefs[state.typeDefs.len]=(name,other,line.place,false)
+		done
+	-- the second word is its arguments, unless it has no type in it
+	i state.words.len>1:
+		findSign state,state.words[1],"::",colons
+		s hasArgs=colons>=0
+		foreach letter in state.words[1]:
+			s:letter='-' hasArgs=true
+	s:hasArgs most=2
+	i state.words.len>most+1:
+		fail state,"a subroutine is: name args limit:"
+	s:state.words.len>most limit=state.words[most]
+	i state.subs.len>=state.subs.max:
+		fail state,"too many subroutines"
+		done
+	s state.subs[state.subs.len]=(state.subs.len,name,line.place,hasArgs,null,limit,0)
+
+--| reads the arguments of a subroutine
+readArgs state::compiler,sub::subroutine:
+	s ok #bool
+	s type #[char,1000]
+	s parts #[[char,1000],500]
+	i sub.hasArgs=false:
+		done
+	openLine state,state.lines[sub.line]
+	split state,state.words[1],',',parts
+	i parts.len>sub.args.max:
+		fail state,"too many arguments"
+	foreach part in parts:
+		s new #argument
+		i state.failed:
+			done
+		splitField state,part,new.name,type,ok
+		i ok=false:
+			failWith state,"% needs a type, like %::int",(part,part)
+			done
+		plainType state,type,new.type
+		s new.changes=false
+		foreach known in sub.args:
+			i known.name=new.name:
+				failWith state,"there are two arguments called %",(new.name)
+		s sub.args[sub.args.len]=new
+
+--| does the current subroutine change something called name?
+isChanged state::compiler,name::[char],yes::bool:
+	s yes=true
+	foreach known in state.changed:
+		i known=name:
+			done
+	s yes=false
+
+--| finds the name in front of every .field and [item]
+findRoot state::compiler,node::node,name::[char] 2000:
+	s name=""
+	i node.kind="field"|node.kind="item":
+		findRoot state,state.nodes[node.left],name
+	ei node.kind="name":
+		s name=node.text
+
+--| remembers that the current subroutine changes the place in an expression
+noteChange state::compiler,text::[char]:
+	s place #int
+	s name #[char,1000]
+	s yes #bool
+	parse state,text,place
+	i state.failed:
+		done
+	findRoot state,state.nodes[place],name
+	isChanged state,name,yes
+	i yes|name="":
+		done
+	i state.changed.len>=state.changed.max:
+		fail state,"too many names in one subroutine"
+		done
+	s state.changed[state.changed.len]=name
+
+--| notes what a line changes
+noteLine state::compiler,line::line:
+	s word,over,part #[char,1000]
+	s place,command,dots,open,at=0 #int
+	s changes #[bool,50]
+	s parts #[[char,1000],500]
+	openLine state,line
+	i state.words.len<2:
+		done
+	s word=state.words[0],over=state.words[3]
+	i (word="s"|word[0]='s'&word[1]=':')&state.words.len=2:
+		split state,state.words[1],',',parts
+		foreach set in parts:
+			findSign state,set,"=",place
+			i place>0:
+				cut state,set,0,place,part
+				noteChange state,part
+		done
+	i word="sXor":
+		findSign state,state.words[1],"=",place
+		i place>0:
+			cut state,state.words[1],0,place,part
+			noteChange state,part
+			cut state,state.words[1],place+1,state.words[1].len,part
+			noteChange state,part
+		done
+	i (word="foreach"|word="foreachpair")&state.words.len>3:
+		findSign state,over,"..",place
+		i place>=0:
+			done
+		-- changing the name in a loop changes the array it goes through
+		findSlice state,over,open,dots
+		s part=over
+		i open>=0:
+			cut state,over,0,open,part
+		split state,state.words[1],',',parts
+		foreach name in parts:
+			isChanged state,name,changes[0]
+			i changes[0]:
+				noteChange state,part
+		done
+	findSub state,word,place
+	findCommand state,word,command
+	i place>=0:
+		foreach arg in state.subs[place].args:
+			s changes[changes.len]=arg.changes
+	ei command>=0:
+		s changes=state.commands[command].changes
+	e done
+	split state,state.words[1],',',parts
+	foreach given in parts:
+		i at<changes.len&changes[at]:
+			noteChange state,given
+		s at=at+1
+
+--| fills state.changed with the names a subroutine changes. Goes again until it finds nothing new
+noteSub state::compiler,sub::subroutine 10000:
+	s before=state.changed.len #int
+	foreach line in state.lines[sub.line+1..state.lines[sub.line].end]:
+		noteLine state,line
+		i state.failed:
+			done
+	i state.changed.len>before:
+		noteSub state,sub
+
+--| finds which arguments each subroutine changes, so f a[5] knows if it should make spot 5
+findChanges state::compiler 100000:
+	s again=false,yes #bool
+	foreach sub in state.subs:
+		s state.changed=null
+		noteSub state,sub
+		i state.failed:
+			done
+		foreach arg in sub.args:
+			isChanged state,arg.name,yes
+			i yes&arg.changes=false:
+				s arg.changes=true,again=true
+	i again:
+		findChanges state
+
+--| fails if a subroutine can end up calling itself without going through one with a limit
+findCircle state::compiler,sub::subroutine 1000000:
+	s word #[char,1000]
+	s place #int
+	i sub.limit!=""|sub.seen=2|state.failed:
+		done
+	i sub.seen=1:
+		pointAt state,state.lines[sub.line]
+		failWith state,"% can end up calling itself, so it needs a limit at the end of this line",(sub.name)
+		done
+	s sub.seen=1
+	foreach line in state.lines[sub.line+1..state.lines[sub.line].end]:
+		firstWord line,word
+		findSub state,word,place
+		i place>=0:
+			findCircle state,state.subs[place]
+	s sub.seen=2
+
+-- ---------- expressions to C ----------
+
+--| C for a type
+typeToC state::compiler,type::int,code::[char]:
+	buildNumbers state,code,"&T$",(""),(type)
+
+--| the name of a type, for errors
+typeName state::compiler,type::int,name::[char]:
+	i type=-1:
+		s name="null"
+	ei type=-2:
+		s name="err"
+	ei type=-3:
+		s name="a ( ) group"
+	e s name=state.types[type].text
+
+--| finds a variable, or -1. The newest one with that name wins
+findVariable state::compiler,name::[char],place::int:
+	s place=-1
+	foreach variable in state.variables[0..state.variableCount]:
+		s:variable.name=name place=variable.place
+
+--| adds a variable
+addVariable state::compiler,new::variable:
+	s end #int
+	i state.variableCount>=state.variables.max:
+		fail state,"too many variables"
+		done
+	findNameEnd new.name,0,end
+	i end<new.name.len|end=0:
+		failWith state,"% isn't a good name. Use letters, numbers and _",(new.name)
+	s new.place=state.variableCount
+	s state.variables[state.variableCount]=new
+	s state.variableCount=state.variableCount+1
+
+--| finds room in this call's memory
+reserve state::compiler,size::int,code::[char]:
+	buildNumbers state,code,"(fr+$)",(""),(state.frame)
+	s state.frame=state.frame+size
+	s:state.frame>state.frameMost state.frameMost=state.frame
+	i state.frame=err:
+		fail state,"this subroutine needs too much memory"
+
+--| turns a value into C for int, float, char or bool. The bytes stay the same
+convert state::compiler,value::value,type::int,code::[char]:
+	s yes #bool
+	s code=value.code
+	i type>3:
+		failType state,"this needs a %",type,type
+	ei value.type=-1:
+		s code=state.nulls[type]
+	ei value.type=-2:
+		s code=state.errs[type]
+	ei value.type>3|value.type=-3:
+		isText state,value.type,yes
+		i yes&type=2:
+			fail state,"this is text but needs one char. Use single quotes"
+		failType state,"this is % but needs %",value.type,type
+	ei type=1&value.type!=1&value.isWritten=true:
+		build state,code,"i2f(%)",(value.code)
+	ei type=1&value.type!=1:
+		build state,code,"as_f(%)",(value.code)
+	ei type!=1&value.type=1:
+		build state,code,"as_i(%)",(value.code)
+
+--| turns a value into C for math and comparing. An int next to a float becomes the same number as a float
+promote state::compiler,value::value,type::int,code::[char]:
+	i type=1&value.type!=1&value.type>=0:
+		build state,code,"i2f(%)",(value.code)
+	e convert state,value,type,code
+
+--| C that's 1 if a value counts as true: anything but 0, null and err
+truth state::compiler,value::value,code::[char]:
+	i value.type=1:
+		build state,code,"yes_f(%)",(value.code)
+	e convert state,value,3,code
+	  build state,code,"yes_b(%)",(code)
+
+--| C for text in double quotes: a list with the number of each char
+literalToC state::compiler,node::node,value::value:
+	s written #[char,20]
+	s code #[char,5000]
+	s most=node.text.len #int
+	s:most=0 most=1
+	buildNumbers state,written,"[char,$]",(""),(most)
+	plainType state,written,value.type
+	foreach letter in node.text:
+		s:code!="" code[code.len]=','
+		addNumber code,letter#int
+	fillIn state,state.literals,"static struct { rI n; rC d[$]; } L$ = {$, {%}};\n",(code),(most,state.literalCount,node.text.len)
+	buildNumbers state,value.code,"(char*)&L$",(""),(state.literalCount)
+	s state.literalCount=state.literalCount+1
+	typeToC state,value.type,value.typeCode
+
+--| C for the address of a place. making: make the spot if it isn't there yet
+placeToC state::compiler,node::node,making::bool,value::value 1000000:
+	s place #int
+	s left #value
+	s name #[char,1000]
+	s value=(0,"","")
+	i state.failed:
+		done
+	i node.kind="text"&making=false:
+		literalToC state,node,value
+	ei node.kind="group"&node.items.len=1&making=false:
+		placeToC state,state.nodes[node.items[0]],false,value
+	ei node.kind="name":
+		findVariable state,node.text,place
+		i place<0:
+			failWith state,"% was never made. Give it a type, like: s %=0 #int",(node.text,node.text)
+			done
+		s value=(state.variables[place].type,state.variables[place].code,state.variables[place].typeCode)
+		i value.type<4&state.variables[place].isPointer:
+			build state,value.code,"(char*)%",(value.code)
+		ei value.type<4:
+			build state,value.code,"(char*)&%",(value.code)
+	ei node.kind="field":
+		placeToC state,state.nodes[node.left],making,left
+		i state.types[left.type].kind!=5:
+			typeName state,left.type,name
+			failWith state,".% doesn't work on %",(node.text,name)
+		foreach field in state.types[left.type].fields:
+			i field.name=node.text&state.failed=false:
+				s value.type=field.type
+				buildNumbers state,value.code,"fl(%,$)",(left.code),(field.offset)
+				typeToC state,value.type,value.typeCode
+				done
+		failWith state,"% has no field called %",(state.types[left.type].text,node.text)
+	ei node.kind="item":
+		itemToC state,node,making,value
+	e fail state,"this can't be set or changed"
+
+--| the part of placeToC for a[5]
+itemToC state::compiler,node::node,making::bool,value::value:
+	s left,right #value
+	s spot #[char,20000]
+	s most,size #[char,2000]
+	placeToC state,state.nodes[node.left],making,left
+	i state.types[left.type].kind!=4:
+		failType state,"% isn't an array, so [ ] doesn't work on it",left.type,0
+		done
+	valueToC state,state.nodes[node.right],right
+	convert state,right,0,spot
+	i state.failed:
+		done
+	s value.type=state.types[left.type].itemType
+	s sized=state.types[value.type].sized #bool
+	i sized:
+		typeToC state,value.type,value.typeCode
+		addNumber size,state.types[value.type].size
+	e build state,value.typeCode,"(%)->el",(left.typeCode)
+	  build state,size,"(%)->el->size",(left.typeCode)
+	i making:
+		build state,value.code,"wr(%,%,%)",(left.code,left.typeCode,spot)
+		done
+	i state.types[left.type].most>0:
+		addNumber most,state.types[left.type].most
+	e build state,most,"(%)->max",(left.typeCode)
+	build state,value.code,"rd(%,%,%,%)",(left.code,most,size,spot)
+
+--| C for the value of an expression
+valueToC state::compiler,node::node,value::value 1000000:
+	s left,right #value
+	s first,second #[char,20000]
+	s place #int
+	s found=false #bool
+	s value=(0,"","")
+	i state.failed:
+		done
+	i node.kind="number":
+		addNumber value.code,node.text#int
+		s value.isWritten=true
+	ei node.kind="fraction":
+		s value.type=1
+		build state,value.code,"%f",(node.text)
+	ei node.kind="letter":
+		s value.type=2
+		addNumber value.code,node.text[0]#int
+	ei node.kind="text":
+		literalToC state,node,value
+	ei node.kind="group"&node.items.len=1:
+		valueToC state,state.nodes[node.items[0]],value
+	ei node.kind="group":
+		s value.type=-3
+	ei node.kind="cast":
+		castToC state,node,value
+	ei node.kind="minus":
+		valueToC state,state.nodes[node.left],left
+		i left.type=-1|left.type=-2:
+			s value.type=-2
+			done
+		i left.type>3|left.type=-3:
+			failType state,"- needs a number, not %",left.type,0
+			done
+		s value.type=0,value.isWritten=left.isWritten
+		s:left.type=1 value.type=1
+		build state,value.code,"neg_%(%)",(state.letters[value.type],left.code)
+	ei node.kind="math":
+		mathToC state,node,value
+	ei node.kind="compare":
+		compareToC state,node,value
+	ei node.kind="logic":
+		valueToC state,state.nodes[node.left],left
+		truth state,left,first
+		valueToC state,state.nodes[node.right],right
+		truth state,right,second
+		s value.type=3
+		i node.text="&":
+			build state,value.code,"(%&&%)",(first,second)
+		ei node.text="@x@":
+			build state,value.code,"(%!=%)",(first,second)
+		ei node.text="@n@":
+			build state,value.code,"(!(%||%))",(first,second)
+		e build state,value.code,"(%||%)",(first,second)
+	ei node.kind="name":
+		findVariable state,node.text,place
+		i place<0:
+			constantToC node.text,value,found
+		ei state.variables[place].type<4:
+			s value.type=state.variables[place].type,value.code=state.variables[place].code,found=true
+			i state.variables[place].isPointer:
+				build state,value.code,"(*%)",(value.code)
+		i found=false:
+			placeToC state,node,false,value
+	ei node.kind="field"|node.kind="item":
+		s:node.kind="field" found=node.text="len"|node.text="max"
+		i found:
+			sizeToC state,node,value,found
+		i found:
+			done
+		placeToC state,node,false,value
+		i value.type<4&state.failed=false:
+			build state,value.code,"ld_%(%)",(state.letters[value.type],value.code)
+
+--| the part of valueToC for x.len and x.max. found is false if x isn't an array
+sizeToC state::compiler,node::node,value::value,found::bool:
+	s array #value
+	placeToC state,state.nodes[node.left],false,array
+	s found=state.types[array.type].kind=4
+	i found&node.text="len":
+		build state,value.code,"len_(%)",(array.code)
+	ei found&state.types[array.type].most>0:
+		addNumber value.code,state.types[array.type].most
+	ei found:
+		build state,value.code,"(%)->max",(array.typeCode)
+
+--| the part of valueToC for null, err, true and false
+constantToC name::[char],value::value,found::bool:
+	s found=true
+	i name="null":
+		s value.type=-1
+	ei name="err":
+		s value.type=-2
+	ei name="true":
+		s value.type=3,value.code="1"
+	ei name="false":
+		s value.type=3,value.code="0"
+	e s found=false
+
+--| the part of valueToC for x#int
+castToC state::compiler,node::node,value::value:
+	s from #value
+	s fromText #bool
+	valueToC state,state.nodes[node.left],from
+	s value.type=-1
+	foreach type in state.types[0..4]:
+		s:type.text=node.text value.type=type.place
+	i value.type<0:
+		failWith state,"#% can't change a value's type. Only #int, #float, #char and #bool can. To say a variable's type, put a space before the #",(node.text)
+	isText state,from.type,fromText
+	i state.failed:
+		done
+	i fromText&value.type=0:
+		build state,value.code,"text2i(%)",(from.code)
+	ei fromText&value.type=1:
+		build state,value.code,"text2f(%)",(from.code)
+	e convert state,from,value.type,value.code
+
+--| the part of valueToC for math
+mathToC state::compiler,node::node,value::value:
+	s left,right #value
+	s first,second #[char,20000]
+	s name #[char,1000]
+	s bad=99 #int
+	valueToC state,state.nodes[node.left],left
+	valueToC state,state.nodes[node.right],right
+	s:right.type>3|right.type=-3 bad=right.type
+	s:left.type>3|left.type=-3 bad=left.type
+	i bad!=99:
+		typeName state,bad,name
+		failWith state,"% needs numbers, not %",(node.text,name)
+	i state.failed:
+		done
+	s value.type=0,value.isWritten=left.isWritten&right.isWritten
+	s:left.type=1|right.type=1 value.type=1
+	promote state,left,value.type,first
+	promote state,right,value.type,second
+	i node.text="+":
+		s name="add"
+	ei node.text="-":
+		s name="sub"
+	ei node.text="*":
+		s name="mul"
+	ei node.text="/":
+		s name="div"
+	ei node.text="%":
+		s name="mod"
+	e s name="pow"
+	build state,value.code,"%_%(%,%)",(name,state.letters[value.type],first,second)
+
+--| the part of valueToC for comparing
+compareToC state::compiler,node::node,value::value:
+	s left,right #value
+	s first,second #[char,20000]
+	s name #[char,8]
+	s leftText,rightText #bool
+	s isEqual=node.text="="|node.text="!=" #bool
+	s type=0 #int
+	valueToC state,state.nodes[node.left],left
+	valueToC state,state.nodes[node.right],right
+	i left.type=-3|right.type=-3:
+		fail state,"( ) with more than one thing in it can't be compared"
+	i state.failed:
+		done
+	isText state,left.type,leftText
+	isText state,right.type,rightText
+	s value.type=3
+	i leftText&rightText&isEqual:
+		i node.text="=":
+			build state,value.code,"(eqt(%,%))",(left.code,right.code)
+		e build state,value.code,"(!eqt(%,%))",(left.code,right.code)
+		done
+	i left.type>3|right.type>3:
+		i isEqual&(leftText&right.type=2|rightText&left.type=2):
+			fail state,"this compares text with one char. Use \" for text and ' for a char"
+		failType state,"only text, numbers, chars and bools can be compared, not % with %",left.type,right.type
+		done
+	-- type: what both sides turn into
+	i left.type<0:
+		s:right.type>=0 type=right.type
+	ei right.type<0|left.type=right.type:
+		s type=left.type
+	ei left.type=1|right.type=1:
+		s type=1
+	promote state,left,type,first
+	promote state,right,type,second
+	i isEqual=false&type=3:
+		fail state,"bools don't have an order"
+	i isEqual&(type=1|type=3):
+		build state,value.code,"(eq_%(%,%))",(state.letters[type],first,second)
+		i node.text="!=":
+			build state,value.code,"(!%)",(value.code)
+	ei node.text="=":
+		build state,value.code,"(%==%)",(first,second)
+	ei node.text="!=":
+		build state,value.code,"(%!=%)",(first,second)
+	e s name="ge"
+	  s:node.text="<" name="lt"
+	  s:node.text=">" name="gt"
+	  s:node.text="<=" name="le"
+	  build state,value.code,"%_%(%,%)",(name,state.letters[type],first,second)
+
+--| C for a condition
+conditionToC state::compiler,text::[char],code::[char]:
+	s place #int
+	s value #value
+	parse state,text,place
+	valueToC state,state.nodes[place],value
+	i value.type>3|value.type=-3:
+		failType state,"this has to be true or false, but it's %",value.type,0
+	truth state,value,code
+
+--| is this step the .len or .max of an array?
+isSize state::compiler,node::node,yes::bool:
+	s array #value
+	s yes=node.kind="field"&(node.text="len"|node.text="max")
+	i yes:
+		placeToC state,state.nodes[node.left],false,array
+		s yes=state.types[array.type].kind=4
+
+--| can the compiler know the biggest this can get?
+isKnown state::compiler,node::node,yes::bool 1000000:
+	s place #int
+	s yes=node.kind="number"
+	i state.failed:
+		done
+	i node.kind="name":
+		findVariable state,node.text,place
+		s:place>=0 yes=state.variables[place].known
+	ei node.kind="group"&node.items.len=1:
+		isKnown state,state.nodes[node.items[0]],yes
+	ei node.kind="minus":
+		isKnown state,state.nodes[node.left],yes
+	ei node.kind="field":
+		isSize state,node,yes
+	ei node.kind="math"&(node.text="+"|node.text="-"|node.text="*"):
+		isKnown state,state.nodes[node.left],yes
+		i yes:
+			isKnown state,state.nodes[node.right],yes
+
+--| does this use the .len or .max of an array? Not counting what's inside [ ]
+usesSize state::compiler,node::node,yes::bool 1000000:
+	s yes=false
+	i node.kind="group"&node.items.len=1:
+		usesSize state,state.nodes[node.items[0]],yes
+	ei node.kind="minus"|node.kind="cast":
+		usesSize state,state.nodes[node.left],yes
+	ei node.kind="field":
+		isSize state,node,yes
+	ei node.kind="math":
+		usesSize state,state.nodes[node.left],yes
+		i yes=false:
+			usesSize state,state.nodes[node.right],yes
+
+-- ---------- lines to C ----------
+
+--| writes C that puts a value into the place in code, which is real and isn't read by the value
+fill state::compiler,code::[char],type::int,typeCode::[char],node::node 1000000:
+	s value #value
+	s first #[char,20000]
+	s spot #[char,1000]
+	s spotType #[char,20]
+	s yes #bool
+	s at=0,itemType,offset #int
+	i state.failed:
+		done
+	i type<4:
+		valueToC state,node,value
+		convert state,value,type,first
+		writeWith state,"*(%*)%=%;",(state.typeNames[type],code,first)
+		done
+	i node.kind="group":
+		i state.types[type].kind=4:
+			checkFit state,type,node.items.len
+		ei node.items.len>state.types[type].fields.len:
+			failNumbers state,"this has $ things but % only has $ fields",(state.types[type].text),(node.items.len,state.types[type].fields.len)
+		e writeWith state,"init(%,%);",(code,typeCode)
+		foreach item in node.items:
+			i state.failed:
+				done
+			i state.types[type].kind=4:
+				s itemType=state.types[type].itemType,offset=4+at*state.types[itemType].size
+			e s itemType=state.types[type].fields[at].type,offset=state.types[type].fields[at].offset
+			buildNumbers state,spot,"(%+$)",(code),(offset)
+			typeToC state,itemType,spotType
+			fill state,spot,itemType,spotType,state.nodes[item]
+			s at=at+1
+		i state.types[type].kind=4:
+			writeNumbers state,"*(rI*)%=$;",(code),(node.items.len)
+		done
+	valueToC state,node,value
+	i value.type=-1:
+		writeWith state,"init(%,%);",(code,typeCode)
+	ei value.type=-2:
+		writeWith state,"seterr(%,%);",(code,typeCode)
+	e isAlike state,value.type,type,yes
+	  i yes=false:
+	  	failType state,"this is % but needs %",value.type,type
+	  	done
+	  writeWith state,"copy(%,%,%,%);",(code,typeCode,value.code,value.typeCode)
+
+--| fails if count items can't go straight into an array
+checkFit state::compiler,type::int,count::int:
+	i state.types[type].most>0&count>state.types[type].most:
+		failNumbers state,"this has $ items but the array only fits $",(""),(count,state.types[type].most)
+	i state.types[state.types[type].itemType].sized=false:
+		fail state,"make a variable for this first, so its size is known"
+
+--| a type like [char] with no size gets its size from what it's filled with
+fitType state::compiler,type::int,node::node:
+	s written #[char,1000]
+	s count=node.items.len #int
+	s yes #bool
+	i state.types[type].kind!=4|state.types[type].most>0|state.types[state.types[type].itemType].sized=false:
+		done
+	isText state,type,yes
+	i node.kind="text"&yes:
+		s count=node.text.len
+	ei node.kind!="group":
+		done
+	s:count=0 count=1
+	buildNumbers state,written,"[%,$]",(state.types[state.types[type].itemType].text),(count)
+	plainType state,written,type
+
+--| a set like s x=1,y=2 #int
+doSet state::compiler:
+	s condition #[char,20000]
+	s text,left,right,type #[char,1000]
+	s parts #[[char,1000],500]
+	s equals,id=state.nextId #int
+	s isNew=state.words.len=3,sometimes=state.words[0].len>1 #bool
+	i state.words.len<2|state.words.len>3:
+		fail state,"a set is: s name=value, with #type at the end if it's new"
+		done
+	i isNew:
+		cut state,state.words[2],1,state.words[2].len,type
+		i state.words[2][0]!='#':
+			failWith state,"I expected a type like #int here, not %",(state.words[2])
+	split state,state.words[1],',',parts
+	i sometimes:
+		cut state,state.words[0],2,state.words[0].len,text
+		conditionToC state,text,condition
+	s state.nextId=id+1
+	i sometimes&isNew:
+		writeNumbers state,"int g$=%;",(condition),(id)
+	ei sometimes:
+		writeWith state,"if(%){",(condition)
+		s state.tabs=state.tabs+1
+	foreach part in parts:
+		i state.failed:
+			done
+		findSign state,part,"=",equals
+		s left=part,right=""
+		i equals>=0:
+			cut state,part,0,equals,left
+			cut state,part,equals+1,part.len,right
+			i right="":
+				fail state,"something is missing here"
+		i isNew:
+			makeVariable state,left,type,right,sometimes,id
+		ei equals<0:
+			failWith state,"I expected = here: %",(part)
+		e setPlace state,left,right
+	i sometimes&isNew=false:
+		s state.tabs=state.tabs-1
+		write state,"}"
+
+--| writes C for a new variable. right: what to put in it, or empty
+--| sometimes: only if g$ is true in the C code, where $ is id
+makeVariable state::compiler,name::[char],written::[char],right::[char],sometimes::bool,id::int:
+	s type,place,end #int
+	s code #[char,300]
+	s typeCode #[char,20]
+	s first #[char,20000]
+	s value #value
+	i right!="":
+		parse state,right,place
+	plainType state,written,type
+	findNameEnd name,0,end
+	i end<name.len:
+		failWith state,"only a new name can have a type here, not %",(name)
+	i name.len>=60:
+		fail state,"this name is too long"
+	foreach known in state.variables[state.blockStart..state.variableCount]:
+		i known.name=name:
+			failWith state,"% was already made in this block",(name)
+	i right!="":
+		fitType state,type,state.nodes[place]
+	i state.types[type].sized=false:
+		fail state,"this array needs a size, like #[int,100]"
+	i state.failed:
+		done
+	buildNumbers state,code,"v$_%",(name),(state.nextId)
+	s state.nextId=state.nextId+1
+	typeToC state,type,typeCode
+	i type<4:
+		s first=state.nulls[type]
+		i right!="":
+			valueToC state,state.nodes[place],value
+			convert state,value,type,first
+		i right!=""&sometimes:
+			writeNumbers state,"% %=g$?%:%;",(state.typeNames[type],code,first,state.nulls[type]),(id)
+		e writeWith state,"% %=%;",(state.typeNames[type],code,first)
+	e reserve state,state.types[type].size,first
+	  writeWith state,"char*%=%; init(%,%);",(code,first,code,typeCode)
+	  i right!=""&sometimes:
+	  	writeNumbers state,"if(g$){",(""),(id)
+	  	s state.tabs=state.tabs+1
+	  i right!="":
+	  	fill state,code,type,typeCode,state.nodes[place]
+	  i right!=""&sometimes:
+	  	s state.tabs=state.tabs-1
+	  	write state,"}"
+	addVariable state,(0,name,type,code,typeCode,false,false)
+
+--| writes C that changes something that's already there
+setPlace state::compiler,left::[char],right::[char]:
+	s leftPlace,rightPlace,variable=-1,type,oldFrame=state.frame,id #int
+	s to,value #value
+	s first #[char,20000]
+	s typeCode #[char,20]
+	s written #[char,1000]
+	s yes #bool
+	parse state,right,rightPlace
+	parse state,left,leftPlace
+	placeToC state,state.nodes[leftPlace],true,to
+	i state.failed:
+		done
+	s type=to.type
+	i type<4:
+		i state.nodes[leftPlace].kind="name":
+			findVariable state,left,variable
+		valueToC state,state.nodes[rightPlace],value
+		convert state,value,type,first
+		i variable<0:
+			writeWith state,"{% t=%; st_%(%,t);}",(state.typeNames[type],first,state.letters[type],to.code)
+		ei state.variables[variable].isPointer:
+			writeWith state,"*%=%;",(state.variables[variable].code,first)
+		e writeWith state,"%=%;",(state.variables[variable].code,first)
+		done
+	i state.nodes[rightPlace].kind="group":
+		-- the right side may read what we're changing, so build it somewhere else first
+		i state.types[type].kind=4:
+			checkFit state,type,state.nodes[rightPlace].items.len
+			buildNumbers state,written,"[%,$]",(state.types[state.types[type].itemType].text),(state.nodes[rightPlace].items.len)
+			plainType state,written,type
+		reserve state,state.types[type].size,first
+		typeToC state,type,typeCode
+		fill state,first,type,typeCode,state.nodes[rightPlace]
+		writeWith state,"copy(%,%,%,%);",(to.code,to.typeCode,first,typeCode)
+		s state.frame=oldFrame
+		done
+	valueToC state,state.nodes[rightPlace],value
+	s id=state.nextId,state.nextId=state.nextId+1
+	i value.type=-1:
+		writeNumbers state,"{char*q$=%; if(!SPECIAL(q$))init(q$,%);}",(to.code,to.typeCode),(id,id,id)
+	ei value.type=-2:
+		writeNumbers state,"{char*q$=%; if(!SPECIAL(q$))seterr(q$,%);}",(to.code,to.typeCode),(id,id,id)
+	e isAlike state,value.type,type,yes
+	  i yes=false:
+	  	failType state,"this is % but needs %",value.type,type
+	  	done
+	  writeNumbers state,"{char*q$=%; copy(%,%,q$,%);}",(value.code,to.code,to.typeCode,value.typeCode),(id,id)
+
+--| writes C for one argument, and puts how to pass it in code
+--| wanted: its type. changes: the subroutine changes it. typeCode: C for its type, or empty
+passArgument state::compiler,node::node,wanted::int,changes::bool,code::[char],typeCode::[char]:
+	s id=state.nextId,variable=-1,type=wanted #int
+	s isPlace=node.kind="item"|node.kind="field",yes #bool
+	s value,place #value
+	s first #[char,20000]
+	s state.nextId=id+1,typeCode=""
+	i node.kind="name":
+		findVariable state,node.text,variable
+		s isPlace=variable>=0
+	isSize state,node,yes
+	s:yes isPlace=false
+	i type<4&isPlace:
+		placeToC state,node,false,value
+		i value.type>=0&value.type<4&state.failed=false:
+			-- other type, same bytes
+			i variable>=0:
+				s code=state.variables[variable].code
+				i state.variables[variable].isPointer=false:
+					build state,code,"&%",(code)
+			e placeToC state,node,changes,place
+			  writeNumbers state,"% a$; %*b$=pl_%(%,&a$);",(state.typeNames[value.type],state.typeNames[value.type],state.letters[value.type],place.code),(id,id,id)
+			  buildNumbers state,code,"b$",(""),(id)
+			i value.type!=type:
+				build state,code,"(%*)%",(state.typeNames[type],code)
+			done
+	i type<4:
+		valueToC state,node,value
+		convert state,value,type,first
+		writeNumbers state,"% a$=%;",(state.typeNames[type],first),(id)
+		buildNumbers state,code,"&a$",(""),(id)
+		done
+	buildNumbers state,code,"a$",(""),(id)
+	i node.kind="group"|node.kind="text"&changes:
+		fitType state,type,node
+		i state.types[type].sized=false:
+			fail state,"make a variable for this first, so its size is known"
+			done
+		reserve state,state.types[type].size,first
+		writeNumbers state,"char*a$=%;",(first),(id)
+		typeToC state,type,typeCode
+		fill state,code,type,typeCode,node
+		done
+	i isPlace:
+		placeToC state,node,changes,value
+	e valueToC state,node,value
+	i value.type<0:
+		failType state,"this needs %, not %",type,value.type
+		done
+	fitsArgument state,value.type,type,yes
+	i yes=false:
+		failType state,"this is % but needs %",value.type,type
+		done
+	writeNumbers state,"char*a$=%;",(value.code),(id)
+	s typeCode=value.typeCode
+
+--| explains a command that doesn't exist
+noCommand state::compiler,name::[char]:
+	s use #[char,40]
+	i name="if":
+		s use="use i"
+	ei name="else":
+		s use="use e"
+	ei name="elif":
+		s use="use ei"
+	ei name="for":
+		s use="use foreach"
+	ei name="while":
+		s use="use foreach with a limit"
+	ei name="push":
+		s use="use s a[a.len]=value"
+	ei name="sqrt":
+		s use="use ^0.5"
+	ei name="print":
+		s use="use p"
+	i use!="":
+		failWith state,"there is no %: %",(name,use)
+	failWith state,"there is no subroutine called %",(name)
+
+--| writes C for the arguments that get changed, or for the ones that don't
+passArguments state::compiler,parts::[[char,1000]],types::[int],changes::[bool],changed::bool,codes::[[char,300]],typeCodes::[[char,1000]]:
+	s at=0,place #int
+	foreach part in parts:
+		i state.failed:
+			done
+		i changes[at]=changed:
+			parse state,part,place
+			passArgument state,state.nodes[place],types[at],changed,codes[at],typeCodes[at]
+		s at=at+1
+
+--| writes C for a call to a subroutine or command
+doCall state::compiler:
+	s name=state.words[0] #[char,1000]
+	s sub,command=-1,at=0,oldFrame=state.frame #int
+	s parts #[[char,1000],500]
+	s types #[int,50]
+	s changes #[bool,50]
+	s codes #[[char,300],50]
+	s typeCodes #[[char,1000],50]
+	s call #[char,20000]
+	findSub state,name,sub
+	i sub<0:
+		findCommand state,name,command
+	i state.words.len>1:
+		split state,state.words[1],',',parts
+	i state.words.len>2:
+		fail state,"there are too many parts here. Is there a space that shouldn't be there?"
+	i sub>=0:
+		foreach arg in state.subs[sub].args:
+			s types[types.len]=arg.type,changes[changes.len]=arg.changes
+	ei command>=0:
+		s types=state.commands[command].types,changes=state.commands[command].changes
+	e noCommand state,name
+	  done
+	i parts.len!=types.len&types.len=1:
+		failNumbers state,"% takes $ argument, but this has $",(name),(types.len,parts.len)
+	ei parts.len!=types.len:
+		failNumbers state,"% takes $ arguments, but this has $",(name),(types.len,parts.len)
+	write state,"{"
+	s state.tabs=state.tabs+1
+	-- the ones that make new spots go last
+	passArguments state,parts,types,changes,false,codes,typeCodes
+	passArguments state,parts,types,changes,true,codes,typeCodes
+	i sub>=0:
+		build state,call,"s_%(",(name)
+		foreach code in codes:
+			i at>0:
+				addText state,call,","
+			addText state,call,code
+			i typeCodes[at]!="":
+				addText state,call,","
+				addText state,call,typeCodes[at]
+			s at=at+1
+		writeWith state,"%);",(call)
+	ei name="ask":
+		writeWith state,"do_ask(%,%);",(codes[0],typeCodes[0])
+	ei name="concat":
+		writeWith state,"do_concat(%,%,%);",(codes[0],typeCodes[0],codes[1])
+	ei name="toInt":
+		writeWith state,"*%=f2i(*%);",(codes[1],codes[0])
+	ei name="toFloat":
+		writeWith state,"*%=i2f(*%);",(codes[1],codes[0])
+	ei name="rand":
+		writeWith state,"*%=do_rand(*%,*%);",(codes[2],codes[0],codes[1])
+	ei name="readFile":
+		writeWith state,"*%=do_read(%,%,%);",(codes[2],codes[0],codes[1],typeCodes[1])
+	ei name="writeFile":
+		writeWith state,"*%=do_write(%,%);",(codes[2],codes[0],codes[1])
+	ei name="cls":
+		write state,"do_cls();"
+	ei name="wait":
+		writeWith state,"do_wait(*%);",(codes[0])
+	ei name="key":
+		writeWith state,"*%=do_key();",(codes[0])
+	ei name="color":
+		writeWith state,"*%=do_color(*%,*%,*%);",(codes[3],codes[0],codes[1],codes[2])
+	ei name="window":
+		writeWith state,"do_window(%,*%,*%);",(codes[0],codes[1],codes[2])
+		s state.usesWindow=true
+	ei name="draw":
+		writeWith state,"do_draw(%,%);",(codes[0],typeCodes[0])
+		s state.usesWindow=true
+	ei name="held":
+		writeWith state,"*%=do_held(%);",(codes[1],codes[0])
+		s state.usesWindow=true
+	ei name="mouse":
+		writeWith state,"do_mouse(%,%,%);",(codes[0],codes[1],codes[2])
+		s state.usesWindow=true
+	s state.tabs=state.tabs-1,state.frame=oldFrame
+	write state,"}"
+
+--| finds the [ and the .. of a part of an array, like nums[2..5], or -1 for both
+findSlice state::compiler,text::[char],open::int,dots::int:
+	s at=0,next=0 #int
+	s inside #[char,1000]
+	s open=-1,dots=-1
+	i text[text.len-1]!=']':
+		done
+	foreach letter in text:
+		i at=next:
+			s:letter='[' open=at
+			skipGroup state,text,next,true
+			s next=next+1
+		s at=at+1
+	i open<0:
+		done
+	cut state,text,open+1,text.len-1,inside
+	findSign state,inside,"..",dots
+	i dots<0:
+		s open=-1
+	e s dots=dots+open+1
+
+--| writes C for foreach and foreachpair
+doLoop state::compiler,line::line:
+	s names #[[char,1000],50]
+	s over=state.words[3],limit #[char,1000]
+	s id=state.nextId,dots,oldCount=state.variableCount,oldStart=state.blockStart,oldFrame=state.frame #int
+	s isPair=state.words[0]="foreachpair" #bool
+	s state.nextId=id+1
+	i state.words.len<4|state.words.len>5|state.words[2]!="in":
+		fail state,"a loop is: foreach name in array:  or: foreach name in 0..10:"
+		done
+	s:state.words.len=5 limit=state.words[4]
+	split state,state.words[1],',',names
+	findSign state,over,"..",dots
+	i isPair&names.len!=2:
+		fail state,"foreachpair needs two names, like a,b"
+	i isPair=false&names.len!=1:
+		fail state,"foreach needs one name"
+	i state.failed:
+		done
+	write state,"{"
+	s state.tabs=state.tabs+1
+	i dots>=0&isPair:
+		fail state,"foreachpair goes through an array, not numbers"
+	ei dots>=0:
+		startCounting state,names[0],over,dots,limit,id
+	ei limit!="":
+		fail state,"a loop over an array already has a limit"
+	e startArray state,names,over,isPair,id
+	doBlock state,line.place+1,line.end,true
+	s state.variableCount=oldCount,state.blockStart=oldStart,state.frame=oldFrame
+	s state.tabs=state.tabs-1
+	write state,"}"
+	s state.tabs=state.tabs-1
+	write state,"}"
+
+--| reads a number for a counting loop, and writes C for it
+countToC state::compiler,text::[char],code::[char],known::bool:
+	s place #int
+	s value #value
+	s yes #bool
+	parse state,text,place
+	usesSize state,state.nodes[place],yes
+	i yes:
+		fail state,"don't count through an array. Use foreach x in nums: or a part of it, like foreach x in nums[2..5]:"
+	isKnown state,state.nodes[place],known
+	valueToC state,state.nodes[place],value
+	convert state,value,0,code
+
+--| writes the start of a loop like foreach n in 0..10
+startCounting state::compiler,name::[char],over::[char],dots::int,limit::[char],id::int:
+	s part #[char,1000]
+	s first,last,most #[char,20000]
+	s code #[char,300]
+	s knownFirst,knownLast,yes #bool
+	cut state,over,0,dots,part
+	countToC state,part,first,knownFirst
+	cut state,over,dots+2,over.len,part
+	countToC state,part,last,knownLast
+	writeNumbers state,"rI lo$=%,hi$=%; if(badi(lo$)||badi(hi$))lo$=hi$=0;",(first,last),(id,id,id,id,id,id)
+	i limit!="":
+		countToC state,limit,most,yes
+		i yes=false:
+			failWith state,"the compiler can't know how big the limit % gets",(limit)
+		writeNumbers state,"{rI c=%; if(c<0)c=0; if((int64_t)hi$-lo$>c)hi$=lo$+c;}",(most),(id,id,id,id)
+	ei knownFirst=false|knownLast=false:
+		failWith state,"the compiler can't know how long this loop is. Put the most turns at the end, like: foreach % in % 500:",(name,over)
+	writeNumbers state,"for(int64_t k$=lo$;k$<hi$;k$++){",(""),(id,id,id,id,id)
+	s state.tabs=state.tabs+1,state.blockStart=state.variableCount
+	buildNumbers state,code,"v$_%",(name),(state.nextId)
+	s state.nextId=state.nextId+1
+	writeNumbers state,"rI %=(rI)k$; (void)%;",(code,code),(id)
+	-- if the loop changes its own number, there's no telling how big it gets
+	isChanged state,name,yes
+	addVariable state,(0,name,0,code,"",false,knownFirst&knownLast&yes=false)
+
+--| writes the start of a loop over an array
+startArray state::compiler,names::[[char,1000]],over::[char],isPair::bool,id::int:
+	s array=over,first,last #[char,1000]
+	s open,dots,place,itemType #int
+	s value #value
+	s size #[char,2000]
+	s copy #[char,300]
+	findSlice state,over,open,dots
+	i open>=0:
+		cut state,over,0,open,array
+		cut state,over,open+1,dots,first
+		cut state,over,dots+2,over.len-1,last
+	parse state,array,place
+	valueToC state,state.nodes[place],value
+	s:state.nodes[place].kind="group" value.type=-3
+	i value.type<0|state.types[value.type].kind!=4:
+		failType state,"foreach needs an array or numbers like 0..10, not %",value.type,0
+	i state.failed:
+		done
+	s itemType=state.types[value.type].itemType
+	i state.types[itemType].sized:
+		addNumber size,state.types[itemType].size
+	e build state,size,"(%)->el->size",(value.typeCode)
+	i state.nodes[place].kind="text":
+		-- the loop may change the text, so go through a copy
+		reserve state,state.types[value.type].size,copy
+		writeWith state,"settext(%,%,%);",(copy,value.typeCode,value.code)
+		s value.code=copy
+	writeNumbers state,"char*q$=%; rI n$=len_(q$);",(value.code),(id,id,id)
+	i open>=0:
+		startPart state,first,last,size,id
+	i isPair:
+		writeNumbers state,"for(int64_t k$=0;k$<n$/2;k$++){",(""),(id,id,id,id)
+	e writeNumbers state,"for(int64_t k$=0;k$<n$;k$++){",(""),(id,id,id,id)
+	s state.tabs=state.tabs+1,state.blockStart=state.variableCount
+	addLoopName state,names[0],value,size,"k$",id
+	i isPair&names[0]=names[1]:
+		fail state,"the two names have to be different"
+	i isPair:
+		addLoopName state,names[1],value,size,"(n$-1-k$)",id
+
+--| writes C that keeps a loop inside a part of an array. Spots that aren't used yet are skipped
+startPart state::compiler,first::[char],last::[char],size::[char],id::int:
+	s place #int
+	s value #value
+	s firstCode,lastCode #[char,20000]
+	parse state,first,place
+	valueToC state,state.nodes[place],value
+	convert state,value,0,firstCode
+	parse state,last,place
+	valueToC state,state.nodes[place],value
+	convert state,value,0,lastCode
+	writeNumbers state,"{rI a=%,b=%; if(badi(a)||badi(b))a=b=0; if(a<0)a=0; if(b>n$)b=n$; n$=b>a?b-a:0; if(n$>0)q$+=(int64_t)a*%;}",(firstCode,lastCode,size),(id,id,id,id,id)
+
+--| makes the variable for one item of an array in a loop. spot: C for the item's position
+addLoopName state::compiler,name::[char],array::value,size::[char],spot::[char],id::int:
+	s itemType=state.types[array.type].itemType #int
+	s code,spotCode #[char,300]
+	s typeCode #[char,1000]
+	buildNumbers state,code,"v$_%",(name),(state.nextId)
+	buildNumbers state,spotCode,spot,(""),(id,id)
+	s state.nextId=state.nextId+1
+	i itemType<4:
+		writeNumbers state,"%*%=(%*)(q$+4+%*%); (void)%;",(state.typeNames[itemType],code,state.typeNames[itemType],spotCode,size,code),(id)
+	e writeNumbers state,"char*%=q$+4+%*%; (void)%;",(code,spotCode,size,code),(id)
+	i state.types[itemType].sized:
+		typeToC state,itemType,typeCode
+	e build state,typeCode,"(%)->el",(array.typeCode)
+	addVariable state,(0,name,itemType,code,typeCode,true,false)
+
+--| writes C for an if and every ei and e after it. next: set to the first line after them
+doIf state::compiler,line::line,end::int,inLoop::bool,next::int:
+	s condition #[char,20000]
+	i line.end=line.place+1:
+		fail state,"i needs a : at the end and lines inside it"
+	i state.words.len!=2:
+		fail state,"an if is: i condition:"
+	i state.failed:
+		done
+	conditionToC state,state.words[1],condition
+	writeWith state,"if(%){",(condition)
+	s state.tabs=state.tabs+1
+	doBlock state,line.place+1,line.end,inLoop
+	s state.tabs=state.tabs-1,next=line.end
+	doElse state,end,inLoop,next
+	write state,"}"
+
+--| writes C for the ei or e at next, if there is one, and every one after it
+doElse state::compiler,end::int,inLoop::bool,next::int 1000000:
+	s condition #[char,20000]
+	s first=next+1 #int
+	s isElse #bool
+	i next>=end|state.failed:
+		done
+	openLine state,state.lines[next]
+	s isElse=state.words[0]="e"
+	i isElse=false&state.words[0]!="ei":
+		done
+	i isElse:
+		write state,"}else{"
+	ei state.words.len!=2:
+		fail state,"an else if is: ei condition:"
+		done
+	e conditionToC state,state.words[1],condition
+	  writeWith state,"}else if(%){",(condition)
+	s next=state.lines[next].end
+	s state.tabs=state.tabs+1
+	doBlock state,first,next,inLoop
+	s state.tabs=state.tabs-1
+	i isElse=false:
+		doElse state,end,inLoop,next
+
+--| writes C that prints each thing after p
+doPrint state::compiler:
+	s parts #[[char,1000],500]
+	s place #int
+	s value #value
+	s yes #bool
+	i state.words.len!=2:
+		fail state,"p takes one group of things with commas and no spaces between them"
+		done
+	split state,state.words[1],',',parts
+	foreach part in parts:
+		parse state,part,place
+		valueToC state,state.nodes[place],value
+		isText state,value.type,yes
+		i state.failed:
+			done
+		i value.type=-1:
+			write state,"fputs(\"null\",stdout);"
+		ei value.type=-2:
+			write state,"fputs(\"err\",stdout);"
+		ei value.type>=0&value.type<4:
+			writeWith state,"pr_%(%);",(state.letters[value.type],value.code)
+		ei yes:
+			writeWith state,"pr_t(%);",(value.code)
+		e failType state,"p can't print %",value.type,0
+
+--| writes C for sXor a=b
+doSwap state::compiler:
+	s equals=-1,place,id=state.nextId #int
+	s text #[char,1000]
+	s left,right #value
+	s yes #bool
+	i state.words.len=2:
+		findSign state,state.words[1],"=",equals
+	i equals<0:
+		fail state,"a swap is: sXor a=b"
+		done
+	cut state,state.words[1],0,equals,text
+	parse state,text,place
+	placeToC state,state.nodes[place],true,left
+	cut state,state.words[1],equals+1,state.words[1].len,text
+	parse state,text,place
+	placeToC state,state.nodes[place],true,right
+	i state.failed:
+		done
+	isAlike state,left.type,right.type,yes
+	i yes=false&(left.type>3|right.type>3):
+		failType state,"% can't be swapped with %",left.type,right.type
+	s state.nextId=id+1
+	i left.type<4:
+		typeToC state,left.type,left.typeCode
+		typeToC state,right.type,right.typeCode
+	writeNumbers state,"{char*a$=%; char*b$=%; swap(a$,%,b$,%);}",(left.code,right.code,left.typeCode,right.typeCode),(id,id,id,id)
+
+--| writes C for the lines from first up to end
+doBlock state::compiler,first::int,end::int,inLoop::bool 1000000:
+	s oldCount=state.variableCount,oldStart=state.blockStart,oldFrame=state.frame,next=first #int
+	s word #[char,1000]
+	s hasLines #bool
+	s state.blockStart=state.variableCount
+	foreach line in state.lines[first..end]:
+		i state.failed:
+			done
+		i line.place=next:
+			openLine state,line
+			s next=line.end,word=state.words[0],hasLines=line.end>line.place+1
+			i word="ei"|word="e":
+				fail state,"this isn't right after an i"
+			i hasLines&word!="i"&word!="foreach"&word!="foreachpair":
+				i word="if"|word="while"|word="elif"|word="else"|word="for":
+					noCommand state,word
+				fail state,"only i, ei, e, foreach and foreachpair can have lines inside them"
+			ei word="i":
+				doIf state,line,end,inLoop,next
+			ei word="foreach"|word="foreachpair":
+				doLoop state,line
+			ei word="s"|word[0]='s'&word[1]=':':
+				doSet state
+			ei word="sXor":
+				doSwap state
+			ei word="p":
+				doPrint state
+			ei word="stop":
+				i inLoop=false:
+					fail state,"stop only works inside a loop"
+				i state.words.len>1:
+					fail state,"stop goes on its own"
+				write state,"break;"
+			ei word="done":
+				i state.words.len>1:
+					fail state,"done goes on its own"
+				write state,"goto end;"
+				s state.usesDone=true
+			e doCall state
+	s state.variableCount=oldCount,state.blockStart=oldStart,state.frame=oldFrame
+
+-- ---------- the whole program ----------
+
+--| adds C for the first line of a subroutine
+addHeader state::compiler,sub::subroutine,to::[char]:
+	s first=true #bool
+	fillIn state,to,"static void s_%(",(sub.name),(0)
+	foreach arg in sub.args:
+		i first=false:
+			addText state,to,","
+		s first=false
+		i arg.type<4:
+			fillIn state,to,"%*a_%",(state.typeNames[arg.type],arg.name),(0)
+		e fillIn state,to,"char*a_%,const Ty*t_%",(arg.name,arg.name),(0)
+	i first:
+		addText state,to,"void"
+	addText state,to,")"
+
+--| adds C for a subroutine to state.body
+addSub state::compiler,sub::subroutine:
+	s limit #[char,20000]
+	s code,typeCode #[char,300]
+	s place #int
+	s value #value
+	s known #bool
+	s state.changed=null
+	noteSub state,sub
+	openLine state,state.lines[sub.line]
+	s state.out="",state.variableCount=0,state.blockStart=0,state.frame=0,state.frameMost=0,state.usesDone=false,state.tabs=1
+	foreach arg in sub.args:
+		build state,code,"a_%",(arg.name)
+		s typeCode=""
+		i arg.type>3:
+			build state,typeCode,"t_%",(arg.name)
+		addVariable state,(0,arg.name,arg.type,code,typeCode,true,false)
+	i sub.limit!="":
+		parse state,sub.limit,place
+		isKnown state,state.nodes[place],known
+		i known=false:
+			failWith state,"the compiler can't know how big the limit % gets",(sub.limit)
+		valueToC state,state.nodes[place],value
+		convert state,value,0,limit
+	doBlock state,sub.line+1,state.lines[sub.line].end,false
+	i state.failed:
+		done
+	addText state,state.body,"\n"
+	addHeader state,sub,state.body
+	addText state,state.body,"{\n"
+	foreach arg in sub.args:
+		i arg.type<4:
+			fillIn state,state.body,"\t(void)a_%;\n",(arg.name),(0)
+		e fillIn state,state.body,"\t(void)a_%; (void)t_%;\n",(arg.name,arg.name),(0)
+	i limit!="":
+		fillIn state,state.body,"\tstatic int on; static rI left; int top=!on;\n\tif(top){on=1; left=%;}\n",(limit),(0)
+		addText state,state.body,"\tif(left<=0){if(top)on=0; return;}\n\tif(toodeep()){skipped(\"too many calls inside calls\"); if(top)on=0; return;}\n\tleft--;\n"
+	i state.frameMost>0&limit!="":
+		fillIn state,state.body,"\tchar*fr=push($); if(!fr){skipped(\"out of memory\"); if(top)on=0; return;}\n",(""),(state.frameMost)
+	ei state.frameMost>0:
+		fillIn state,state.body,"\tchar*fr=push($); if(!fr){skipped(\"out of memory\"); return;}\n",(""),(state.frameMost)
+	addText state,state.body,state.out
+	i state.usesDone:
+		addText state,state.body,"end:;\n"
+	i state.frameMost>0:
+		fillIn state,state.body,"\tpop($);\n",(""),(state.frameMost)
+	i limit!="":
+		addText state,state.body,"\tif(top)on=0;\n"
+	addText state,state.body,"}\n"
+
+--| adds C for every type
+addTypes state::compiler:
+	foreach type in state.types:
+		i type.sized&type.kind=5:
+			fillIn state,state.file,"static const Fld F$[]={",(""),(type.place)
+			foreach field in type.fields:
+				fillIn state,state.file,"{$,&T$},",(""),(field.offset,field.type)
+			addText state,state.file,"};\n"
+		i type.sized:
+			fillIn state,state.file,"UNUSED_OK const Ty T$={$,$,$,",(""),(type.place,type.kind,type.size,type.most)
+			i type.kind=4:
+				fillIn state,state.file,"&T$,0,0};",(""),(type.itemType)
+			ei type.kind=5:
+				fillIn state,state.file,"0,$,F$};",(""),(type.fields.len,type.place)
+			e addText state,state.file,"0,0,0};"
+			fillIn state,state.file," /* % */\n",(type.text),(0)
+
+--| is this a type like [char,100], that a typed word fits in?
+isWord state::compiler,type::int,yes::bool:
+	s yes=state.types[type].kind=4&state.types[type].most>0&state.types[type].itemType=2
+
+--| fails if main takes something that can't be typed after the program's name
+checkMain state::compiler,sub::subroutine:
+	s yes #bool
+	foreach arg in sub.args:
+		isWord state,arg.type,yes
+		i arg.type>3&yes=false:
+			i state.types[arg.type].kind=4&state.types[arg.type].most>0:
+				isWord state,state.types[arg.type].itemType,yes
+			i yes=false:
+				failWith state,"main can't take %. It can take int, float, char, bool, words like [char,100], or a list of them like [[char,100],20]",(state.types[arg.type].text)
+			ei arg.name!=sub.args[sub.args.len-1].name:
+				failWith state,"% takes every word that's left, so it has to go last",(arg.name)
+
+--| adds C for the start of the program: it gives main the words typed after the program's name
+addMain state::compiler,sub::subroutine:
+	s call #[char,20000]
+	s typeCode #[char,20]
+	s yes #bool
+	s number=0 #int
+	addText state,state.file,"\nint main(int argc,char**argv){\n\tchar base; rt_start(argc,argv,&base);\n"
+	foreach arg in sub.args:
+		s number=number+1
+		i number>1:
+			addText state,call,","
+		i arg.type<4:
+			fillIn state,state.file,"\t% a_%=word_%($);\n",(state.typeNames[arg.type],arg.name,state.letters[arg.type]),(number)
+			fillIn state,call,"&a_%",(arg.name),(0)
+		e typeToC state,arg.type,typeCode
+		  isWord state,arg.type,yes
+		  fillIn state,state.file,"\tchar*a_%=push($); if(!a_%){skipped(\"out of memory\"); return 1;}\n",(arg.name,arg.name),(state.types[arg.type].size)
+		  i yes:
+		  	fillIn state,state.file,"\tword_t($,a_%,%);\n",(arg.name,typeCode),(number)
+		  e fillIn state,state.file,"\twords($,a_%,%);\n",(arg.name,typeCode),(number)
+		  fillIn state,call,"a_%,%",(arg.name,typeCode),(0)
+	fillIn state,state.file,"\ts_main(%);\n\treturn fflush(stdout)!=0;\n}\n",(call),(0)
+
+--| turns everything into C, in state.file
+compile state::compiler:
+	s main #int
+	findSub state,"main",main
+	i main<0:
+		s state.lineNumber=1,state.lineText=""
+		fail state,"there is no main"
+		done
+	pointAt state,state.lines[state.subs[main].line]
+	i state.subs[main].limit!="":
+		fail state,"main can't have a limit"
+	checkMain state,state.subs[main]
+	foreach sub in state.subs:
+		findCircle state,sub
+	foreach sub in state.subs:
+		i state.failed:
+			done
+		addSub state,sub
+	fillIn state,state.file,"/* made from % */\n",(state.fileName),(0)
+	addRuntime state
+	i state.usesWindow:
+		addWindow state
+	addText state,state.file,"\n"
+	addTypes state
+	addText state,state.file,"\n"
+	addText state,state.file,state.literals
+	addText state,state.file,"\n"
+	foreach sub in state.subs:
+		addHeader state,sub,state.file
+		addText state,state.file," __attribute__((unused));\n"
+	addText state,state.file,state.body
+	addMain state,state.subs[main]
+
+-- ---------- the C that every program starts with ----------
+
+--| adds one line of C to the program
+addC state::compiler,text::[char]:
+	addText state,state.file,text
+	addText state,state.file,"\n"
+
+--| the C behind math, arrays, printing and commands. It's the same in every program
+addRuntime state::compiler:
+	-- Everything is 4 bytes. The two biggest ints mean err and null. Those bytes are
+	-- never a number in a float, so they mean the same in every type.
+	-- array: how many items it has, then the items.
+	-- the start: includes and types
+	addC state,"#if defined(__GNUC__) && !defined(__clang__)"
+	addC state,"#pragma GCC diagnostic ignored \"-Wstringop-overflow\""
+	addC state,"#endif"
+	addC state,"#include <stdint.h>"
+	addC state,"#include <stdio.h>"
+	addC state,"#include <stdlib.h>"
+	addC state,"#include <string.h>"
+	addC state,"#include <math.h>"
+	addC state,"#include <time.h>"
+	addC state,"#ifdef _WIN32"
+	addC state,"#include <io.h>"
+	addC state,"#include <fcntl.h>"
+	addC state,"#include <conio.h>"
+	addC state,"__declspec(dllimport) void __stdcall Sleep(unsigned long);"
+	addC state,"#else"
+	addC state,"#include <unistd.h>"
+	addC state,"#include <sys/select.h>"
+	addC state,"#endif"
+	addC state,"typedef int32_t __attribute__((may_alias)) rI; typedef float __attribute__((may_alias)) rF; typedef rI rC; typedef rI rB;"
+	addC state,"#define IMAX (INT32_MAX-2)"
+	addC state,"#define IERR (INT32_MAX-1)"
+	addC state,"#define INULL INT32_MAX"
+	addC state,"#define CNULL INULL"
+	addC state,"#define CERR IERR"
+	addC state,"#define BNULL INULL"
+	addC state,"#define BERR IERR"
+	addC state,"#define NOWHERE ((char*)0)"
+	addC state,"#define BADSPOT ((char*)1)"
+	addC state,"#define SPECIAL(p) ((uintptr_t)(p)<2)"
+	addC state,"#define UNUSED_OK __attribute__((unused)) static"
+	addC state,"enum { K_INT, K_FLOAT, K_CHAR, K_BOOL, K_ARR, K_TYPE };"
+	addC state,"typedef struct Ty Ty;"
+	addC state,"typedef struct { int64_t off; const Ty *t; } Fld;"
+	addC state,"struct Ty { int kind; int64_t size; rI max; const Ty *el; int nf; const Fld *f; };"
+	-- null and err
+	addC state,"UNUSED_OK inline rF fbits(uint32_t b) { rF f; memcpy(&f, &b, 4); return f; }"
+	addC state,"UNUSED_OK inline uint32_t bitsf(rF f) { uint32_t b; memcpy(&b, &f, 4); return b; }"
+	addC state,"#define FNULL fbits(0x7fffffffu)"
+	addC state,"#define FERR fbits(0x7ffffffeu)"
+	addC state,"UNUSED_OK inline int badi(rI a) { return a >= IERR; }"
+	addC state,"UNUSED_OK inline int badf(rF a) { return !isfinite(a); }"
+	addC state,"UNUSED_OK inline rF okf(double r) { rF f = (rF)r; return isfinite(f) ? f : FERR; }"
+	addC state,"UNUSED_OK inline rI oki(int64_t r) { return r < INT32_MIN || r > IMAX ? IERR : (rI)r; }"
+	addC state,"UNUSED_OK inline rF i2f(rI a) { return a == INULL ? FNULL : a == IERR ? FERR : (rF)a; }"
+	-- math
+	addC state,"#define IOP(n, e) UNUSED_OK inline rI n(rI a, rI b) { return badi(a) || badi(b) ? IERR : (e); }"
+	addC state,"IOP(add_i, oki((int64_t)a + b)) IOP(sub_i, oki((int64_t)a - b)) IOP(mul_i, oki((int64_t)a * b))"
+	addC state,"IOP(div_i, b == 0 ? IERR : oki((int64_t)a / b))"
+	addC state,"UNUSED_OK inline rI mod_i(rI a, rI b) {"
+	addC state,"	if (badi(a) || badi(b) || b == 0) return IERR;"
+	addC state,"	int64_t r = (int64_t)a % b;"
+	addC state,"	return (rI)(r && (r < 0) != (b < 0) ? r + b : r);"
+	addC state,"}"
+	addC state,"#define FOP(n, e) UNUSED_OK inline rF n(rF a, rF b) { return badf(a) || badf(b) ? FERR : (e); }"
+	addC state,"/* math with null, err or a number that's too big never ends up finite, so looking at the answer is enough */"
+	addC state,"UNUSED_OK inline rF fin(rF a) { return isfinite(a) ? a : FERR; }"
+	addC state,"UNUSED_OK inline rF add_f(rF a, rF b) { return fin(a + b); }"
+	addC state,"UNUSED_OK inline rF sub_f(rF a, rF b) { return fin(a - b); }"
+	addC state,"UNUSED_OK inline rF mul_f(rF a, rF b) { return fin(a * b); }"
+	addC state,"UNUSED_OK inline rF div_f(rF a, rF b) { return badf(b) ? FERR : fin(a / b); }"
+	addC state,"FOP(mod_f, b == 0 ? FERR : okf(fmod(fmod(a, b) + (double)b, b)))"
+	addC state,"FOP(pow_f, okf(pow(a, b)))"
+	addC state,"UNUSED_OK rI pow_i(rI a, rI b) {"
+	addC state,"\tif (badi(a) || badi(b)) return IERR;"
+	addC state,"\tif (b < 0) return a == 0 ? IERR : a == 1 ? 1 : a == -1 ? (b % 2 ? -1 : 1) : 0;"
+	addC state,"\tif (a == 0) return b == 0;"
+	addC state,"\tif (a == 1) return 1;"
+	addC state,"\tif (a == -1) return b % 2 ? -1 : 1;"
+	addC state,"\tint64_t r = 1;"
+	addC state,"\tfor (rI k = 0; k < b; k++) { r *= a; if (r < INT32_MIN || r > IMAX) return IERR; }"
+	addC state,"\treturn (rI)r;"
+	addC state,"}"
+	addC state,"UNUSED_OK inline rI neg_i(rI a) { return badi(a) ? IERR : oki(-(int64_t)a); }"
+	addC state,"UNUSED_OK inline rF neg_f(rF a) { return badf(a) ? FERR : -a; }"
+	addC state,"UNUSED_OK inline rI f2i(rF a) { return a >= -2147483648.0f && a < 2147483648.0f ? (rI)a : bitsf(a) == 0x7fffffffu ? INULL : IERR; }"
+	addC state,"UNUSED_OK inline rF as_f(rI a) { return fbits((uint32_t)a); }"
+	addC state,"UNUSED_OK inline rI as_i(rF a) { return (rI)bitsf(a); }"
+	addC state,"UNUSED_OK inline rB yes_b(rB a) { return a != 0 && !badi(a); }"
+	addC state,"UNUSED_OK inline rB yes_f(rF a) { return a != 0 && !badf(a); }"
+	-- comparing
+	addC state,"#define CMP(s, T, bad) \\"
+	addC state,"\tUNUSED_OK inline rB lt_##s(T a, T b) { return !(bad(a) || bad(b)) && a < b; } \\"
+	addC state,"\tUNUSED_OK inline rB gt_##s(T a, T b) { return !(bad(a) || bad(b)) && a > b; } \\"
+	addC state,"\tUNUSED_OK inline rB le_##s(T a, T b) { return !(bad(a) || bad(b)) && a <= b; } \\"
+	addC state,"\tUNUSED_OK inline rB ge_##s(T a, T b) { return !(bad(a) || bad(b)) && a >= b; }"
+	addC state,"CMP(f, rF, badf)"
+	addC state,"/* null and err are the biggest ints, so only the bigger side can be one */"
+	addC state,"#define CMPI(s) \\"
+	addC state,"	UNUSED_OK inline rB lt_##s(rI a, rI b) { return a < b && !badi(b); } \\"
+	addC state,"	UNUSED_OK inline rB gt_##s(rI a, rI b) { return a > b && !badi(a); } \\"
+	addC state,"	UNUSED_OK inline rB le_##s(rI a, rI b) { return a <= b && !badi(b); } \\"
+	addC state,"	UNUSED_OK inline rB ge_##s(rI a, rI b) { return a >= b && !badi(a); }"
+	addC state,"CMPI(i) CMPI(c)"
+	addC state,"UNUSED_OK inline rB eq_f(rF a, rF b) { return badf(a) || badf(b) ? bitsf(a) == bitsf(b) : a == b; }"
+	addC state,"UNUSED_OK inline rB eq_b(rB a, rB b) { return badi(a) || badi(b) ? a == b : !a == !b; }"
+	-- places
+	addC state,"UNUSED_OK inline char *fl(char *p, int64_t off) { return SPECIAL(p) ? p : p + off; }"
+	addC state,"UNUSED_OK inline rI len_(const char *p) { return SPECIAL(p) ? 0 : *(const rI *)p; }"
+	addC state,"UNUSED_OK inline int64_t spot(rI i, rI max) { int64_t j = (int64_t)i % max; return j < 0 ? j + max : j; }"
+	addC state,"UNUSED_OK inline char *rd(char *p, rI max, int64_t size, rI i) {"
+	addC state,"\tif (SPECIAL(p)) return p;"
+	addC state,"	int64_t j = i;"
+	addC state,"	if ((uint32_t)i >= (uint32_t)max) { if (badi(i)) return BADSPOT; j = spot(i, max); }"
+	addC state,"\treturn j < *(rI *)p ? p + 4 + j * size : NOWHERE;"
+	addC state,"}"
+	addC state,"UNUSED_OK void setall(char *p, const Ty *t, rI v) {"
+	addC state,"	if (t->kind == K_ARR) *(rI *)p = 0;"
+	addC state,"	else if (t->kind == K_TYPE) for (int k = 0; k < t->nf; k++) setall(p + t->f[k].off, t->f[k].t, v);"
+	addC state,"	else *(rI *)p = v;"
+	addC state,"}"
+	addC state,"UNUSED_OK void init(char *p, const Ty *t) { setall(p, t, INULL); }"
+	addC state,"UNUSED_OK void seterr(char *p, const Ty *t) { setall(p, t, IERR); }"
+	addC state,"#define CHARS_OF(p) ((rC *)((p) + 4))"
+	addC state,"/* chars have their own numbers: 0-9, a-z, A-Z, the other signs on a keyboard, then the rest. Files and the screen use ASCII */"
+	addC state,"static const char rt_chars[] = \"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ !\\\"#$%&'()*+,-./:;<=>?@[\\\\]^_`{|}~\";"
+	addC state,"UNUSED_OK inline int to_ascii(rC c) { c &= 255; return c < 95 ? rt_chars[c] : c < 127 ? c - 95 : c; }"
+	addC state,"UNUSED_OK inline rC to_char(int b) {"
+	addC state,"	b &= 255;"
+	addC state,"	return b > 126 ? b : b < 32 ? b + 95 : b < '0' ? b + 30 : b <= '9' ? b - '0' : b < 'A' ? b + 20 : b <= 'Z' ? b - 'A' + 36 : b < 'a' ? b - 6 : b <= 'z' ? b - 'a' + 10 : b - 32;"
+	addC state,"}"
+	addC state,"__attribute__((noinline, cold)) UNUSED_OK void grow(char *p, const Ty *t, int64_t j) {"
+	addC state,"	for (int64_t k = *(rI *)p; k <= j; k++) init(p + 4 + k * t->el->size, t->el);"
+	addC state,"	*(rI *)p = (rI)(j + 1);"
+	addC state,"}"
+	addC state,"UNUSED_OK inline char *wr(char *p, const Ty *t, rI i) {"
+	addC state,"	if (SPECIAL(p)) return p;"
+	addC state,"	int64_t j = i;"
+	addC state,"	if ((uint32_t)i >= (uint32_t)t->max) { if (badi(i)) return BADSPOT; j = spot(i, t->max); }"
+	addC state,"	if (j >= *(rI *)p) grow(p, t, j);"
+	addC state,"	return p + 4 + j * t->el->size;"
+	addC state,"}"
+	addC state,"#define LDST(s, T, N, E) \\"
+	addC state,"\tUNUSED_OK inline T ld_##s(const char *p) { return p == NOWHERE ? N : p == BADSPOT ? E : *(const T *)p; } \\"
+	addC state,"\tUNUSED_OK inline void st_##s(char *p, T v) { if (!SPECIAL(p)) *(T *)p = v; } \\"
+	addC state,"\tUNUSED_OK inline T *pl_##s(char *p, T *tmp) { if (!SPECIAL(p)) return (T *)p; *tmp = ld_##s(p); return tmp; }"
+	addC state,"LDST(i, rI, INULL, IERR) LDST(f, rF, FNULL, FERR) LDST(c, rC, CNULL, CERR) LDST(b, rB, BNULL, BERR)"
+	addC state,"UNUSED_OK void copy(char *d, const Ty *dt, const char *s, const Ty *st) {"
+	addC state,"\tif (SPECIAL(d) || d == s) return;"
+	addC state,"\tif (s == NOWHERE) { init(d, dt); return; }"
+	addC state,"\tif (s == BADSPOT) { seterr(d, dt); return; }"
+	addC state,"\tif (dt->kind == K_ARR) {"
+	addC state,"\t\trI n = *(const rI *)s;"
+	addC state,"\t\tif (n > dt->max) n = dt->max;"
+	addC state,"\t\tif (dt->el->kind < K_ARR) memmove(d + 4, s + 4, n * dt->el->size);"
+	addC state,"\t\telse for (int64_t k = 0; k < n; k++) copy(d + 4 + k * dt->el->size, dt->el, s + 4 + k * st->el->size, st->el);"
+	addC state,"\t\t*(rI *)d = n;"
+	addC state,"\t} else if (dt->kind == K_TYPE) {"
+	addC state,"\t\tfor (int k = 0; k < dt->nf; k++) copy(d + dt->f[k].off, dt->f[k].t, s + st->f[k].off, st->f[k].t);"
+	addC state,"\t} else memcpy(d, s, dt->size);"
+	addC state,"}"
+	addC state,"UNUSED_OK void swap(char *a, const Ty *at, char *b, const Ty *bt) {"
+	addC state,"\tif (SPECIAL(a) || SPECIAL(b) || a == b) return;"
+	addC state,"\tif (at == bt) {"
+	addC state,"\t\tfor (int64_t k = 0; k < at->size; k++) { char c = a[k]; a[k] = b[k]; b[k] = c; }"
+	addC state,"\t\treturn;"
+	addC state,"\t}"
+	addC state,"\tchar *t = malloc(at->size);"
+	addC state,"\tif (!t) return;"
+	addC state,"\tcopy(t, at, a, at); copy(a, at, b, bt); copy(b, bt, t, at);"
+	addC state,"\tfree(t);"
+	addC state,"}"
+	-- text
+	addC state,"UNUSED_OK void settext(char *d, const Ty *t, const char *s) {"
+	addC state,"\tstatic const Ty ch = {K_CHAR, 4, 0, 0, 0, 0};"
+	addC state,"\tconst Ty lit = {K_ARR, 0, INT32_MAX, &ch, 0, 0};"
+	addC state,"\tcopy(d, t, s, &lit);"
+	addC state,"}"
+	addC state,"UNUSED_OK rB eqt(const char *a, const char *b) {"
+	addC state,"\trI n = len_(a), m = len_(b), i = 0, j = 0;"
+	addC state,"\tfor (;;) {"
+	addC state,"\t\twhile (i < n && badi(CHARS_OF(a)[i])) i++;"
+	addC state,"\t\twhile (j < m && badi(CHARS_OF(b)[j])) j++;"
+	addC state,"\t\tif (i >= n || j >= m) return i >= n && j >= m;"
+	addC state,"\t\tif (CHARS_OF(a)[i++] != CHARS_OF(b)[j++]) return 0;"
+	addC state,"\t}"
+	addC state,"}"
+	addC state,"UNUSED_OK rF text2f(const char *p) {"
+	addC state,"\tchar b[64]; int n = 0, dot = 0, dig = 0;"
+	addC state,"\trI len = len_(p), k = 0;"
+	addC state,"\twhile (k < len && to_ascii(CHARS_OF(p)[k]) == ' ') k++;"
+	addC state,"\twhile (len > k && to_ascii(CHARS_OF(p)[len - 1]) == ' ') len--;"
+	addC state,"\tfor (rI at = k; at < len; at++) {"
+	addC state,"\t\tint c = to_ascii(CHARS_OF(p)[at]);"
+	addC state,"\t\tif (c >= '0' && c <= '9') dig = 1;"
+	addC state,"\t\telse if (c == '.' && !dot) dot = 1;"
+	addC state,"\t\telse if (!((c == '-' || c == '+') && at == k)) return FERR;"
+	addC state,"\t\tif (n > 62) return FERR;"
+	addC state,"\t\tb[n++] = (char)c;"
+	addC state,"\t}"
+	addC state,"\tb[n] = 0;"
+	addC state,"\treturn dig ? okf(strtod(b, 0)) : FERR;"
+	addC state,"}"
+	addC state,"UNUSED_OK rI text2i(const char *p) {"
+	addC state,"\trI len = len_(p), k = 0; int neg = 0; int64_t v = 0;"
+	addC state,"\twhile (k < len && to_ascii(CHARS_OF(p)[k]) == ' ') k++;"
+	addC state,"\twhile (len > k && to_ascii(CHARS_OF(p)[len - 1]) == ' ') len--;"
+	addC state,"\tif (k < len && (to_ascii(CHARS_OF(p)[k]) == '-' || to_ascii(CHARS_OF(p)[k]) == '+')) neg = to_ascii(CHARS_OF(p)[k++]) == '-';"
+	addC state,"\tif (k >= len) return IERR;"
+	addC state,"\tfor (; k < len; k++) {"
+	addC state,"\t\tint c = to_ascii(CHARS_OF(p)[k]);"
+	addC state,"\t\tif (c < '0' || c > '9') return IERR;"
+	addC state,"\t\tv = v * 10 + (c - '0');"
+	addC state,"\t\tif (v > INT32_MAX + 1ll) return IERR;"
+	addC state,"\t}"
+	addC state,"\treturn oki(neg ? -v : v);"
+	addC state,"}"
+	-- printing
+	addC state,"UNUSED_OK void pr_i(rI v) { if (v == INULL) fputs(\"null\", stdout); else if (v == IERR) fputs(\"err\", stdout); else printf(\"%d\", (int)v); }"
+	addC state,"UNUSED_OK void pr_f(rF v) {"
+	addC state,"\tif (badf(v)) fputs(bitsf(v) == 0x7fffffffu ? \"null\" : \"err\", stdout);"
+	addC state,"\telse if (v == floorf(v) && fabsf(v) < 1e15f) printf(\"%.0f\", v == 0 ? 0.0 : (double)v);"
+	addC state,"\telse printf(\"%.6g\", (double)v);"
+	addC state,"}"
+	addC state,"UNUSED_OK void pr_c(rC v) { if (badi(v)) pr_i(v); else putchar(to_ascii(v)); }"
+	addC state,"UNUSED_OK void pr_b(rB v) { if (badi(v)) pr_i(v); else fputs(v ? \"true\" : \"false\", stdout); }"
+	addC state,"UNUSED_OK void pr_t(const char *p) { rI n = len_(p); for (rI k = 0; k < n; k++) if (!badi(CHARS_OF(p)[k])) putchar(to_ascii(CHARS_OF(p)[k])); }"
+	-- commands
+	addC state,"static int rt_argc; static char **rt_argv;"
+	addC state,"UNUSED_OK void addc(char *d, const Ty *t, int c) { rI n = *(rI *)d; if (n < t->max) { CHARS_OF(d)[n] = c; *(rI *)d = n + 1; } }"
+	addC state,"UNUSED_OK void do_concat(char *d, const Ty *t, const char *s) {"
+	addC state,"\trI n = len_(s);"
+	addC state,"\tif (SPECIAL(d)) return;"
+	addC state,"\tfor (rI k = 0; k < n; k++) addc(d, t, CHARS_OF(s)[k]);"
+	addC state,"}"
+	addC state,"UNUSED_OK void do_ask(char *d, const Ty *t) {"
+	addC state,"\tint c; fflush(stdout);"
+	addC state,"\tif (!SPECIAL(d)) *(rI *)d = 0;"
+	addC state,"\twhile ((c = getchar()) != EOF && c != '\\n') if (c != '\\r' && !SPECIAL(d)) addc(d, t, to_char(c));"
+	addC state,"}"
+	-- the words typed after the program's name, for main
+	addC state,"UNUSED_OK const char *word_at(rI n) { return n < rt_argc ? rt_argv[n] : 0; }"
+	addC state,"UNUSED_OK void word_t(rI n, char *d, const Ty *t) { init(d, t); for (const char *s = word_at(n); s && *s; s++) addc(d, t, to_char(*s)); }"
+	addC state,"UNUSED_OK void words(rI n, char *d, const Ty *t) {"
+	addC state,"	init(d, t);"
+	addC state,"	for (rI k = 0; k < t->max && n < rt_argc; k++, n++) { word_t(n, d + 4 + k * t->el->size, t->el); *(rI *)d = k + 1; }"
+	addC state,"}"
+	addC state,"UNUSED_OK const char *shortword(rI n) {"
+	addC state,"	static const Ty ch = {K_CHAR, 4, 0, 0, 0, 0}, t = {K_ARR, 404, 100, &ch, 0, 0};"
+	addC state,"	static _Alignas(8) char b[404]; const char *s = word_at(n);"
+	addC state,"	word_t(s && strlen(s) <= 100 ? n : rt_argc, b, &t);"
+	addC state,"	return b;"
+	addC state,"}"
+	addC state,"UNUSED_OK rI word_i(rI n) { return word_at(n) ? text2i(shortword(n)) : INULL; }"
+	addC state,"UNUSED_OK rF word_f(rI n) { return word_at(n) ? text2f(shortword(n)) : FNULL; }"
+	addC state,"UNUSED_OK rC word_c(rI n) { const char *s = word_at(n); return !s ? CNULL : s[0] && !s[1] ? to_char(s[0]) : CERR; }"
+	addC state,"UNUSED_OK rB word_b(rI n) { const char *s = word_at(n); return !s ? BNULL : !strcmp(s, \"true\") ? 1 : !strcmp(s, \"false\") ? 0 : BERR; }"
+	addC state,"UNUSED_OK FILE *openf(const char *name, const char *mode) {"
+	addC state,"\tchar b[1024]; int n = 0; rI len = len_(name);"
+	addC state,"\tfor (rI k = 0; k < len; k++) if (!badi(CHARS_OF(name)[k])) { if (n > 1022) return 0; b[n++] = (char)to_ascii(CHARS_OF(name)[k]); }"
+	addC state,"\tb[n] = 0;"
+	addC state,"\treturn n ? fopen(b, mode) : 0;"
+	addC state,"}"
+	addC state,"UNUSED_OK rB do_read(const char *name, char *d, const Ty *t) {"
+	addC state,"\tFILE *f = openf(name, \"rb\"); int c, last = 0;"
+	addC state,"\tif (!f) return 0;"
+	addC state,"\tif (!SPECIAL(d)) *(rI *)d = 0;"
+	addC state,"\twhile ((c = getc(f)) != EOF) {"
+	addC state,"\t\tif (last == '\\r' && c != '\\n' && !SPECIAL(d)) addc(d, t, to_char('\\r'));"
+	addC state,"\t\tif (c != '\\r' && !SPECIAL(d)) addc(d, t, to_char(c));"
+	addC state,"\t\tlast = c;"
+	addC state,"\t}"
+	addC state,"\tint ok = !ferror(f);"
+	addC state,"\tfclose(f);"
+	addC state,"\treturn ok;"
+	addC state,"}"
+	addC state,"UNUSED_OK rB do_write(const char *name, const char *s) {"
+	addC state,"\tFILE *f = openf(name, \"wb\"); rI n = len_(s);"
+	addC state,"\tif (!f) return 0;"
+	addC state,"\tfor (rI k = 0; k < n; k++) if (!badi(CHARS_OF(s)[k])) putc(to_ascii(CHARS_OF(s)[k]), f);"
+	addC state,"\tint ok = !ferror(f);"
+	addC state,"\treturn fclose(f) == 0 && ok;"
+	addC state,"}"
+	addC state,"UNUSED_OK rI do_rand(rI a, rI b) {"
+	addC state,"\tstatic uint64_t x;"
+	addC state,"\tif (!x) x = (uint64_t)time(0) * 2654435761u ^ (uint64_t)(uintptr_t)&x ^ 88172645463325252ull;"
+	addC state,"\tif (badi(a) || badi(b) || b < a) return IERR;"
+	addC state,"\tx ^= x << 13; x ^= x >> 7; x ^= x << 17;"
+	addC state,"\treturn (rI)(a + (int64_t)((x >> 11) % ((uint64_t)((int64_t)b - a) + 1)));"
+	addC state,"}"
+	addC state,"UNUSED_OK void do_cls(void) {"
+	addC state,"#ifdef _WIN32"
+	addC state,"\tsystem(\"\");"
+	addC state,"#endif"
+	addC state,"\tfputs(\"\\x1b[2J\\x1b[H\", stdout);"
+	addC state,"}"
+	addC state,"static void (*rt_pump)(void); static rC rt_keys[64]; static int rt_keycount;"
+	addC state,"UNUSED_OK int mix(rI v) { return v < 0 ? 0 : v > 255 ? 255 : v; }"
+	addC state,"UNUSED_OK rI do_color(rI r, rI g, rI b) { return badi(r) || badi(g) || badi(b) ? IERR : mix(r) << 16 | mix(g) << 8 | mix(b); }"
+	addC state,"UNUSED_OK void do_wait(rI ms) {"
+	addC state,"\tfflush(stdout);"
+	addC state,"\tif (badi(ms) || ms <= 0) return;"
+	addC state,"#ifdef _WIN32"
+	addC state,"\tfor (; rt_pump && ms > 10; ms -= 10) { rt_pump(); Sleep(10); }"
+	addC state,"\tSleep(ms);"
+	addC state,"#else"
+	addC state,"\tusleep((useconds_t)ms * 1000);"
+	addC state,"#endif"
+	addC state,"}"
+	addC state,"UNUSED_OK rC do_key(void) {"
+	addC state,"\tfflush(stdout);"
+	addC state,"#ifdef _WIN32"
+	addC state,"	if (rt_pump) rt_pump();"
+	addC state,"	if (rt_keycount) { rC k = rt_keys[0]; memmove(rt_keys, rt_keys + 1, --rt_keycount); return k; }"
+	addC state,"	if (!_kbhit()) return CERR;"
+	addC state,"\tint c = _getch();"
+	addC state,"\treturn c < 0 || c > 255 ? CERR : to_char(c);"
+	addC state,"#else"
+	addC state,"\tfd_set s; struct timeval t = {0, 0}; char c;"
+	addC state,"\tFD_ZERO(&s); FD_SET(0, &s);"
+	addC state,"\treturn select(1, &s, 0, 0, &t) > 0 && read(0, &c, 1) == 1 ? to_char(c) : CERR;"
+	addC state,"#endif"
+	addC state,"}"
+	-- memory for each call's arrays and types
+	addC state,"typedef struct Block { struct Block *prev; int64_t used, size; } Block;"
+	addC state,"static Block *rt_top, *rt_spare; static char *rt_base;"
+	addC state,"#ifndef STACK_MAX"
+	addC state,"#ifdef _WIN32"
+	addC state,"#define STACK_MAX (1 << 20)"
+	addC state,"#else"
+	addC state,"#define STACK_MAX (6 << 20)"
+	addC state,"#endif"
+	addC state,"#endif"
+	addC state,"UNUSED_OK void skipped(const char *why) { static int said; if (!said) { said = 1; fflush(stdout); fprintf(stderr, \"[%s, so a call was skipped]\\n\", why); } }"
+	addC state,"UNUSED_OK char *push(int64_t n) {"
+	addC state,"\tn = (n + 7) & ~(int64_t)7;"
+	addC state,"\tif (!rt_top || rt_top->used + n > rt_top->size) {"
+	addC state,"\t\tint64_t size = n > (1 << 20) ? n : 1 << 20;"
+	addC state,"\t\tBlock *b = rt_spare;"
+	addC state,"\t\tif (b && b->size >= size) rt_spare = 0;"
+	addC state,"\t\telse if ((b = malloc(sizeof(Block) + size))) b->size = size;"
+	addC state,"\t\telse return 0;"
+	addC state,"\t\tb->prev = rt_top; b->used = 0; rt_top = b;"
+	addC state,"\t}"
+	addC state,"\tchar *p = (char *)(rt_top + 1) + rt_top->used;"
+	addC state,"\trt_top->used += n;"
+	addC state,"\treturn p;"
+	addC state,"}"
+	addC state,"UNUSED_OK void pop(int64_t n) {"
+	addC state,"\tn = (n + 7) & ~(int64_t)7;"
+	addC state,"\trt_top->used -= n;"
+	addC state,"\tif (rt_top->used == 0 && rt_top->prev) { Block *b = rt_top; rt_top = b->prev; free(rt_spare); rt_spare = b; }"
+	addC state,"}"
+	addC state,"UNUSED_OK int toodeep(void) { char here; return llabs((long long)(rt_base - &here)) > STACK_MAX; }"
+	addC state,"UNUSED_OK void rt_start(int argc, char **argv, char *base) {"
+	addC state,"\trt_argc = argc; rt_argv = argv; rt_base = base;"
+	addC state,"#ifdef _WIN32"
+	addC state,"\t_setmode(_fileno(stdout), _O_BINARY);"
+	addC state,"#endif"
+	addC state,"}"
+
+--| the C behind window and draw. It's only in programs that use them
+addWindow state::compiler:
+	addC state,"#ifdef _WIN32"
+	addC state,"#define WIN32_LEAN_AND_MEAN"
+	addC state,"#define NOMINMAX"
+	addC state,"#include <windows.h>"
+	addC state,"static HWND win; static int win_w, win_h; static uint32_t *win_pix;"
+	addC state,"typedef int WINAPI Stretch(HDC, int, int, int, int, int, int, int, int, const void *, const BITMAPINFO *, UINT, DWORD);"
+	addC state,"static Stretch *win_stretch; static BOOL(WINAPI *win_fill)(HDC, int, int, int, int, DWORD); static int(WINAPI *win_mode)(HDC, int);"
+	addC state,"static void win_show(HDC dc) {"
+	addC state,"	/* as big as it can be without changing its shape, with black around it */"
+	addC state,"	BITMAPINFO b = {{sizeof(BITMAPINFOHEADER), win_w, -win_h, 1, 32, BI_RGB, 0, 0, 0, 0, 0}, {{0}}}; RECT r;"
+	addC state,"	GetClientRect(win, &r);"
+	addC state,"	if (r.right < 1 || r.bottom < 1 || !win_stretch || !win_fill || !win_mode) return;"
+	addC state,"	int w = r.right, h = (int)((int64_t)w * win_h / win_w);"
+	addC state,"	if (h > r.bottom) { h = r.bottom; w = (int)((int64_t)h * win_w / win_h); }"
+	addC state,"	if (w < 1) w = 1;"
+	addC state,"	if (h < 1) h = 1;"
+	addC state,"	int x = (r.right - w) / 2, y = (r.bottom - h) / 2;"
+	addC state,"	win_mode(dc, w < win_w ? HALFTONE : COLORONCOLOR);"
+	addC state,"	win_stretch(dc, x, y, w, h, 0, 0, win_w, win_h, win_pix, &b, DIB_RGB_COLORS, SRCCOPY);"
+	addC state,"	win_fill(dc, 0, 0, r.right, y, BLACKNESS); win_fill(dc, 0, y + h, r.right, r.bottom - y - h, BLACKNESS);"
+	addC state,"	win_fill(dc, 0, y, x, h, BLACKNESS); win_fill(dc, x + w, y, r.right - x - w, h, BLACKNESS);"
+	addC state,"}"
+	addC state,"static void win_full(void) {   /* F11: the whole screen, or back */"
+	addC state,"	static WINDOWPLACEMENT was = {sizeof was, 0, 0, {0, 0}, {0, 0}, {0, 0, 0, 0}}; MONITORINFO m = {sizeof m, {0, 0, 0, 0}, {0, 0, 0, 0}, 0};"
+	addC state,"	LONG look = GetWindowLongA(win, GWL_STYLE);"
+	addC state,"	if (look & WS_CAPTION) {"
+	addC state,"		GetWindowPlacement(win, &was); GetMonitorInfoA(MonitorFromWindow(win, MONITOR_DEFAULTTONEAREST), &m);"
+	addC state,"		SetWindowLongA(win, GWL_STYLE, look & ~WS_OVERLAPPEDWINDOW);"
+	addC state,"		SetWindowPos(win, HWND_TOP, m.rcMonitor.left, m.rcMonitor.top, m.rcMonitor.right - m.rcMonitor.left, m.rcMonitor.bottom - m.rcMonitor.top, SWP_FRAMECHANGED);"
+	addC state,"	} else {"
+	addC state,"		SetWindowLongA(win, GWL_STYLE, look | WS_OVERLAPPEDWINDOW); SetWindowPlacement(win, &was);"
+	addC state,"		SetWindowPos(win, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);"
+	addC state,"	}"
+	addC state,"}"
+	addC state,"static char win_down[256];   /* 1: it's down, 2: it was pressed since the last look */"
+	addC state,"static int win_free, win_holds; static POINT win_at;   /* win_free: the mouse was let go */"
+	addC state,"static LRESULT CALLBACK win_event(HWND h, UINT m, WPARAM w, LPARAM l) {"
+	addC state,"	if ((m == WM_KEYDOWN || m == WM_SYSKEYDOWN) && w < 256 && !(win_down[w] & 1)) win_down[w] = 3;"
+	addC state,"	if ((m == WM_KEYUP || m == WM_SYSKEYUP) && w < 256) win_down[w] &= 2;"
+	addC state,"	if (m == WM_LBUTTONDOWN) { if (!win_free) win_down[VK_LBUTTON] = 3; win_free = 0; }"
+	addC state,"	if (m == WM_LBUTTONUP) win_down[VK_LBUTTON] &= 2;"
+	addC state,"	if (m == WM_KILLFOCUS) memset(win_down, 0, sizeof win_down);"
+	addC state,"	if (m == WM_KILLFOCUS || (m == WM_KEYDOWN && w == VK_ESCAPE)) { win_free = 1; win_holds = 0; }"
+	addC state,"	if (m == WM_SETCURSOR && win_holds && LOWORD(l) == HTCLIENT) { SetCursor(0); return 1; }"
+	addC state,"	if (m == WM_SYSCOMMAND && (w & 0xfff0) == SC_KEYMENU) return 0;   /* alt would stop the program to open a menu */"
+	addC state,"	if (m == WM_CLOSE) { fflush(stdout); exit(0); }"
+	addC state,"	if (m == WM_PAINT) { PAINTSTRUCT p; win_show(BeginPaint(h, &p)); EndPaint(h, &p); return 0; }"
+	addC state,"	if (m == WM_KEYDOWN && w == VK_F11) win_full();"
+	addC state,"	if (m == WM_CHAR && w < 256 && rt_keycount < 64) rt_keys[rt_keycount++] = to_char((int)w);"
+	addC state,"	return DefWindowProcA(h, m, w, l);"
+	addC state,"}"
+	addC state,"static void win_pump(void) { MSG m; while (PeekMessageA(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); } }"
+	addC state,"UNUSED_OK void do_window(const char *name, rI w, rI h) {"
+	addC state,"	static const WNDCLASSA *made; char title[200]; int n = 0; RECT a = {0, 0, 0, 0};"
+	addC state,"	if (win) { DestroyWindow(win); win = 0; }"
+	addC state,"	if (w < 1 || h < 1 || w > 10000 || h > 10000) { fprintf(stderr, \"[a window has to be from 1 to 10000 pixels wide and high]\\n\"); return; }"
+	addC state,"	for (rI k = 0; k < len_(name) && n < 199; k++) if (!badi(CHARS_OF(name)[k])) title[n++] = (char)to_ascii(CHARS_OF(name)[k]);"
+	addC state,"	title[n] = 0;"
+	addC state,"	if (!made) {"
+	addC state,"		static WNDCLASSA c; c.style = CS_HREDRAW | CS_VREDRAW; c.lpfnWndProc = win_event; c.hInstance = GetModuleHandleA(0); c.lpszClassName = \"Haltron\"; c.hCursor = LoadCursorA(0, (LPCSTR)IDC_ARROW);"
+	addC state,"		SetProcessDPIAware(); RegisterClassA(&c); made = &c;"
+	addC state,"		HMODULE gdi = LoadLibraryA(\"gdi32.dll\"), mm = LoadLibraryA(\"winmm.dll\");"
+	addC state,"		if (gdi) {"
+	addC state,"			win_stretch = (Stretch *)(void *)GetProcAddress(gdi, \"StretchDIBits\");"
+	addC state,"			win_fill = (BOOL(WINAPI *)(HDC, int, int, int, int, DWORD))(void *)GetProcAddress(gdi, \"PatBlt\");"
+	addC state,"			win_mode = (int(WINAPI *)(HDC, int))(void *)GetProcAddress(gdi, \"SetStretchBltMode\");"
+	addC state,"		}"
+	addC state,"		UINT(WINAPI *tick)(UINT) = mm ? (UINT(WINAPI *)(UINT))(void *)GetProcAddress(mm, \"timeBeginPeriod\") : 0;"
+	addC state,"		if (tick) tick(1);"
+	addC state,"	}"
+	addC state,"	free(win_pix); win_pix = calloc((size_t)w * h, 4);"
+	addC state,"	if (!win_pix) { skipped(\"out of memory\"); return; }"
+	addC state,"	SystemParametersInfoA(SPI_GETWORKAREA, 0, &a, 0);"
+	addC state,"	double x = (a.right - a.left) * 0.8 / w, y = (a.bottom - a.top) * 0.8 / h, by = x < y ? x : y;"
+	addC state,"	if (by > 1) by = floor(by);"
+	addC state,"	win_w = w; win_h = h;"
+	addC state,"	DWORD look = WS_OVERLAPPEDWINDOW; RECT r = {0, 0, (int)(w * by), (int)(h * by)};"
+	addC state,"	AdjustWindowRect(&r, look, 0);"
+	addC state,"	int ww = r.right - r.left, wh = r.bottom - r.top;"
+	addC state,"	win = CreateWindowA(\"Haltron\", title, look, a.left + (a.right - a.left - ww) / 2, a.top + (a.bottom - a.top - wh) / 2, ww, wh, 0, 0, made->hInstance, 0);"
+	addC state,"	if (!win) { fprintf(stderr, \"[can't open a window]\\n\"); return; }"
+	addC state,"	win_free = win_holds = 0; memset(win_down, 0, sizeof win_down);"
+	addC state,"	ShowWindow(win, SW_SHOW); SetForegroundWindow(win);"
+	addC state,"	rt_pump = win_pump; win_pump();"
+	addC state,"}"
+	addC state,"UNUSED_OK void do_draw(const char *p, const Ty *t) {"
+	addC state,"	static LARGE_INTEGER next; LARGE_INTEGER now, f; static int said;"
+	addC state,"	if (!win) { if (!said) fprintf(stderr, \"[there is no window to draw in]\\n\"); said = 1; return; }"
+	addC state,"	for (int y = 0; y < win_h; y++) {"
+	addC state,"		const char *row = y < len_(p) ? p + 4 + y * t->el->size : 0; rI n = len_(row);"
+	addC state,"		for (int x = 0; x < win_w; x++) { rI c = x < n ? *(const rI *)(row + 4 + (int64_t)x * 4) : 0; win_pix[(size_t)y * win_w + x] = badi(c) ? 0 : c & 0xffffff; }"
+	addC state,"	}"
+	addC state,"	for (int k = 0; k < 256; k++) win_down[k] &= 1;"
+	addC state,"	win_pump(); HDC dc = GetDC(win); win_show(dc); ReleaseDC(win, dc);"
+	addC state,"	QueryPerformanceFrequency(&f); QueryPerformanceCounter(&now);"
+	addC state,"	next.QuadPart += f.QuadPart / 60;"
+	addC state,"	if (next.QuadPart < now.QuadPart) next = now;"
+	addC state,"	for (; now.QuadPart < next.QuadPart; QueryPerformanceCounter(&now)) Sleep((next.QuadPart - now.QuadPart) * 1000 / f.QuadPart > 2);"
+	addC state,"}"
+	addC state,"UNUSED_OK int win_none(void) { static int said; if (!win && !said) { said = 1; fprintf(stderr, \"[held and mouse need a window]\\n\"); } return !win; }"
+	addC state,"UNUSED_OK rB do_held(const char *p) {"
+	addC state,"	static const struct { const char *name; int key; } all[] = {{\"left\", VK_LEFT}, {\"right\", VK_RIGHT}, {\"up\", VK_UP}, {\"down\", VK_DOWN}, {\"space\", VK_SPACE}, {\"shift\", VK_SHIFT},"
+	addC state,"		{\"ctrl\", VK_CONTROL}, {\"alt\", VK_MENU}, {\"enter\", VK_RETURN}, {\"tab\", VK_TAB}, {\"backspace\", VK_BACK}, {\"escape\", VK_ESCAPE}};"
+	addC state,"	static int said; char name[20]; int n = 0, key = -1;"
+	addC state,"	if (win_none()) return 0;"
+	addC state,"	for (rI k = 0; k < len_(p) && n < 19; k++) if (!badi(CHARS_OF(p)[k])) name[n++] = (char)to_ascii(CHARS_OF(p)[k]);"
+	addC state,"	name[n] = 0;"
+	addC state,"	if (n == 1) key = VkKeyScanA(name[0]) & 255;"
+	addC state,"	for (size_t k = 0; k < sizeof all / sizeof *all; k++) if (!strcmp(name, all[k].name)) key = all[k].key;"
+	addC state,"	if (key < 0 || key == 255) { if (!said) fprintf(stderr, \"[there is no key called %s]\\n\", name); said = 1; return 0; }"
+	addC state,"	win_pump();"
+	addC state,"	int down = win_down[key]; win_down[key] &= 1;"
+	addC state,"	return down != 0;"
+	addC state,"}"
+	addC state,"UNUSED_OK void do_mouse(rI *x, rI *y, rB *click) {"
+	addC state,"	POINT now, mid; RECT r;"
+	addC state,"	*x = *y = 0; *click = 0;"
+	addC state,"	if (win_none()) return;"
+	addC state,"	win_pump();"
+	addC state,"	if (win_free || GetForegroundWindow() != win) { win_holds = 0; return; }"
+	addC state,"	*click = win_down[VK_LBUTTON] != 0; win_down[VK_LBUTTON] &= 1;"
+	addC state,"	/* see how far it got from the middle, then put it back there */"
+	addC state,"	GetCursorPos(&now); GetClientRect(win, &r); mid.x = r.right / 2; mid.y = r.bottom / 2; ClientToScreen(win, &mid);"
+	addC state,"	if (win_holds) { *x = now.x - win_at.x; *y = now.y - win_at.y; } else SetCursor(0);"
+	addC state,"	SetCursorPos(mid.x, mid.y); GetCursorPos(&win_at); win_holds = 1;"
+	addC state,"}"
+	addC state,"#else"
+	addC state,"UNUSED_OK void do_window(const char *name, rI w, rI h) { fprintf(stderr, \"[windows only work on Windows for now]\\n\"); }"
+	addC state,"UNUSED_OK rB do_held(const char *p) { return 0; }"
+	addC state,"UNUSED_OK void do_mouse(rI *x, rI *y, rB *click) { *x = *y = 0; *click = 0; }"
+	addC state,"UNUSED_OK void do_draw(const char *p, const Ty *t) { }"
+	addC state,"#endif"
+
+-- ---------- starting up ----------
+
+--| adds a word that's part of the language
+addWord state::compiler,word::[char]:
+	s state.reserved[state.reserved.len]=word
+
+--| adds a command, with the type of each argument and which ones it changes
+addCommand state::compiler,name::[char],types::[int],changes::[bool]:
+	s state.commands[state.commands.len]=(state.commands.len,name,types,changes)
+
+--| every word and command in the language
+addLanguage state::compiler:
+	-- The docs are made from the labels in here. If the first line of one is in
+	-- backticks, that's shown as how to write it.
+	s noTypes #[int,4]
+	s noChanges #[bool,4]
+	-- Words that start a line
+	--| `s x=5,y=x+1`
+	--| Sets things. Always makes a copy, even of whole arrays. Add a type at the end to make something new: `s x=5 #int`. Put a condition after a colon to only do it sometimes: `s:x>3 y=1`.
+	addWord state,"s"
+	--| `sXor a=b`
+	--| Swaps `a` and `b`.
+	addWord state,"sXor"
+	--| `p a,b,'\n'`
+	--| Prints each thing, with nothing between them and no new line at the end.
+	addWord state,"p"
+	--| `i x>3:`
+	--| If. The lines inside it only run when the condition is `true`, so not when it's `null` or `err`.
+	addWord state,"i"
+	--| `ei x>1:`
+	--| Else if. Goes right after an `i` or another `ei`.
+	addWord state,"ei"
+	--| `e p "no"`
+	--| Else. The code starts on the same line, and more lines are indented 2 spaces so they line up.
+	addWord state,"e"
+	--| `foreach x in nums:`
+	--| Goes through the used part of an array. Changing `x` changes the array. `foreach x in nums[2..5]:` only goes through spots 2, 3 and 4. It can also count plain numbers: `foreach y in 0..320:`. If the compiler can't know how many turns that takes, put the most at the end: `foreach y in 0..size 500:`.
+	addWord state,"foreach"
+	--| `foreachpair a,b in nums:`
+	--| Goes through an array from both ends: first with last, second with second last, and so on.
+	addWord state,"foreachpair"
+	--| `stop`
+	--| Leaves the loop.
+	addWord state,"stop"
+	--| `done`
+	--| Leaves the subroutine.
+	addWord state,"done"
+	-- Types
+	--| `s x=5 #int`
+	--| A whole number from -2147483648 to 2147483645. Anything bigger is `err`.
+	addWord state,"int"
+	--| `s x=0.5 #float`
+	--| A number with a fraction, good for about 7 digits.
+	addWord state,"float"
+	--| `s x='a' #char`
+	--| One character. It's really a number: `'0'` to `'9'` are 0 to 9, `'a'` to `'z'` are 10 to 35, and `'A'` to `'Z'` are 36 to 61. So `'a'+1` is 11, and `s x=11 #char` is `'b'`. Text is an array of these: `s name="bob" #[char,20]`.
+	addWord state,"char"
+	--| `s x=true #bool`
+	--| `true` or `false`. Saved as 1 or 0, but any number that isn't 0 is true too.
+	addWord state,"bool"
+	-- Values
+	--| `s x=null`
+	--| Nothing has been put here yet. Everything starts as `null`.
+	addWord state,"null"
+	--| `s:x=err x=0`
+	--| Not valid, like `10/0`. Math with `null` or `err` gives `err`.
+	addWord state,"err"
+	--| `s x=true`
+	--| What a condition has to be to run.
+	addWord state,"true"
+	--| `s x=false`
+	--| The opposite of `true`.
+	addWord state,"false"
+	-- Commands
+	--| `ask line`
+	--| Waits for a typed line and puts it in `line`.
+	addCommand state,"ask",(4),(true)
+	--| `concat name," smith"`
+	--| Adds text to the end of `name`. If it doesn't all fit, the rest is left out.
+	addCommand state,"concat",(4,4),(true,false)
+	--| `toInt 2.7,n`
+	--| Turns a float into a normal whole number and puts it in `n`. The part after the dot is dropped, so this is 2.
+	addCommand state,"toInt",(1,0),(false,true)
+	--| `toFloat n,x`
+	--| Turns an int into the same number as a float and puts it in `x`, so 5 becomes 5.0.
+	addCommand state,"toFloat",(0,1),(false,true)
+	--| `rand 1,6,r`
+	--| Puts a random whole number from 1 to 6 in `r`.
+	addCommand state,"rand",(0,0,0),(false,false,true)
+	--| `readFile "a.txt",text,ok`
+	--| Puts a whole file in `text`. `ok` is `false` if it can't be read. Windows line ends become `'\n'`.
+	addCommand state,"readFile",(4,4,3),(false,true,true)
+	--| `writeFile "a.txt",text,ok`
+	--| Puts all of `text` in a file, replacing what was there. `ok` is `false` if it can't be written.
+	addCommand state,"writeFile",(4,4,3),(false,false,true)
+	--| `cls`
+	--| Clears the terminal.
+	addCommand state,"cls",noTypes,noChanges
+	--| `wait 100`
+	--| Pauses for 100 milliseconds.
+	addCommand state,"wait",(0),(false)
+	--| `key k`
+	--| Puts the key being pressed in `k`, or `err` if there isn't one. Works in the terminal and in a window.
+	addCommand state,"key",(2),(true)
+	--| `window "my game",320,200`
+	--| Opens a window that's 320 pixels wide and 200 high. Small ones are shown bigger. The picture stretches with the window, and F11 makes it fill the whole screen. Closing it ends the program. Only works on Windows.
+	addCommand state,"window",(4,0,0),(false,false,false)
+	--| `draw pixels`
+	--| Shows a picture in the window. `pixels` is rows of colors, like `[[int,320],200]`, and `pixels[y][x]` is one pixel. It's at most 60 pictures a second, so a loop with 600 turns takes 10 seconds.
+	addCommand state,"draw",(6),(false)
+	--| `held "w",walking`
+	--| `walking` is `true` while that key is down in the window, and more than one key can be down at once. The other keys have names: `"left"`, `"right"`, `"up"`, `"down"`, `"space"`, `"shift"`, `"ctrl"`, `"alt"`, `"enter"`, `"tab"`, `"backspace"` and `"escape"`. A quick tap counts too.
+	addCommand state,"held",(4,3),(false,true)
+	--| `mouse moveX,moveY,click`
+	--| How far the mouse moved since the last time you asked, right and down. `click` is `true` while the left button is down. The window hides the mouse and holds on to it. Escape lets it go, and clicking the window takes it back.
+	addCommand state,"mouse",(0,0,3),(true,true,true)
+	--| `color 255,128,0,orange`
+	--| Mixes a color from red, green and blue, and puts it in `orange`, an `int`. Each one goes from 0 to 255.
+	addCommand state,"color",(0,0,0,0),(false,false,false,true)
+
+--| fills in what the language starts with
+setUp state::compiler:
+	s place #int
+	s state.failed=false,state.usesSplit=false,state.usesWindow=false,state.variableCount=0,state.blockStart=0,state.nextId=0,state.literalCount=0,state.tabs=0,state.frame=0
+	s state.typeNames=("rI","rF","rC","rB")
+	s state.letters=("i","f","c","b")
+	s state.nulls=("INULL","FNULL","CNULL","BNULL")
+	s state.errs=("IERR","FERR","CERR","BERR")
+	newType state,(0,0,0,0,4,true,null,"int"),place
+	newType state,(0,1,0,0,4,true,null,"float"),place
+	newType state,(0,2,0,0,4,true,null,"char"),place
+	newType state,(0,3,0,0,4,true,null,"bool"),place
+	plainType state,"[char]",place
+	plainType state,"[[int]]",place
+	addLanguage state
+
+--| works out the name of the C file: prog.halt becomes prog.c
+nameOutput state::compiler,name::[char]:
+	s size=state.fileName.len,at=0 #int
+	foreach letter in state.fileName:
+		i letter='.':
+			s size=at
+		ei letter='/'|letter='\\':
+			s size=state.fileName.len
+		s at=at+1
+	s name=""
+	foreach letter in state.fileName[0..size]:
+		s name[name.len]=letter
+	addText state,name,".c"
+
+main file::[char,300]:
+	s state #compiler
+	s ok #bool
+	s name #[char,310]
+	s state.fileName=file
+	i file="":
+		p "use: haltron prog.halt\n"
+		done
+	readFile state.fileName,state.source,ok
+	i ok=false:
+		p "can't open ",state.fileName,'\n'
+		done
+	setUp state
+	readLines state
+	i state.failed=false:
+		findDeclarations state
+	i state.failed=false:
+		findChanges state
+	i state.failed=false:
+		compile state
+	i state.failed:
+		done
+	i state.usesSplit:
+		p "note: split is allowed, but Haltron still stores those together\n"
+	nameOutput state,name
+	writeFile name,state.file,ok
+	i ok=false:
+		p "can't write ",name,'\n'
