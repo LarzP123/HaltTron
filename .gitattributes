@@ -1,3 +1,1 @@
 *.halt linguist-language=Elm
-# Windows needs these line ends in .cmd files
-*.cmd text eol=crlf

@@ -25,10 +25,10 @@ page:
 
 --| everything this program knows
 site:
-  pages::[page,10]
-  words::[word,100]
+  pages::[page,10,together]
+  words::[word,100,together]
   --| what the current piece of sample code makes
-  labels::[label,100]
+  labels::[label,100,together]
   --| the web page being made
   out::[char,8000000]
   --| true if something went wrong
@@ -73,7 +73,7 @@ find text::[char],wanted::[char],start::int,place::int:
     i letter=wanted[0]:
       cut text,place,place+wanted.len,piece
       i piece=wanted:
-        done
+        HALT
     s place=place+1
   s place=-1
 
@@ -94,7 +94,7 @@ findNameEnd text::[char],start::int,end::int:
   foreach letter in text[start..text.len]:
     isName letter,yes
     i yes=false:
-      done
+      HALT
     s end=end+1
 
 --| finds the quote that closes the one at start
@@ -108,7 +108,7 @@ findQuoteEnd text::[char],start::int,end::int:
     ei letter='\\':
       s skip=true
     ei letter=text[start]:
-      done
+      HALT
 
 --| gets the text after the --| in front of a label
 labelText line::[char],text::[char]:
@@ -125,9 +125,9 @@ readLines site::site,name::[char],lines::[[char,1000]]:
   s ok #bool
   readFile name,file,ok
   i ok=false:
-    p "can't read ",name,'\n'
+    w "can't read ",name,'\n'
     s site.failed=true
-    done
+    HALT
   foreach letter in file:
     i letter='\n':
       s lines[lines.len]=line,line=""
@@ -221,12 +221,12 @@ addName site::site,name::[char],first::bool,isType::bool:
   foreach label in site.labels:
     i label.name=name&(first|isType):
       addColor site,name,"made",label.about
-      done
+      HALT
   foreach word in site.words:
     i word.name=name:
       i word.group="Types"&isType|word.group="Values"&isType=false&first=false|first&word.group!="Types"&word.group!="Values":
         addColor site,name,"word",word.about
-        done
+        HALT
   addPlain site,name
 
 --| adds one line of code in color
@@ -243,7 +243,7 @@ addCode site::site,line::[char]:
         cut line,at,line.len,part
         addColor site,part,"note",""
         add site,"\n"
-        done
+        HALT
       i letter='"'|letter='\'':
         findQuoteEnd line,at,next
         s next=next+1
@@ -276,7 +276,7 @@ readLabels site::site,lines::[[char,1000]],start::int:
   foreach line in lines[start..lines.len]:
     startsWith line,"```",yes
     i yes:
-      done
+      HALT
     startsWith line,"--|",yes
     findNameEnd line,0,end
     i yes:
@@ -335,7 +335,7 @@ endPage site::site,file::[char]:
   concat name,".html"
   writeFile name,site.out,ok
   i ok=false:
-    p "can't write ",name,". Is there a docs folder here?\n"
+    w "can't write ",name,". Is there a docs folder here?\n"
     s site.failed=true
 
 --| adds the id for a heading: its text, with - between the words
@@ -402,6 +402,15 @@ readKind line::[char],kind::[char]:
   s:line[0]='-'&line[1]=' ' kind="list"
   s:line[0]='`'&line[1]='`'&line[2]='`' kind="code"
 
+--| ends a list, table or text
+endKind site::site,kind::[char]:
+  i kind="list":
+    add site,"</ul>\n"
+  ei kind="table":
+    add site,"</tbody></table>\n"
+  ei kind="text":
+    add site,"</p>\n"
+
 --| makes the home page, from README.md
 makeHome site::site,lines::[[char,1000]]:
   s kind,last="empty" #[char,10]
@@ -426,12 +435,8 @@ makeHome site::site,lines::[[char,1000]]:
         addCode site,line
       e addPlain site,line
         add site,"\n"
-    e i kind!=last&last="list":
-        add site,"</ul>\n"
-      ei kind!=last&last="table":
-        add site,"</tbody></table>\n"
-      ei kind!=last&last="text":
-        add site,"</p>\n"
+    e i kind!=last:
+        endKind site,last
       i kind="code"&inCode:
         add site,"</code></pre>\n"
         s inCode=false,kind="empty"
@@ -464,12 +469,7 @@ makeHome site::site,lines::[[char,1000]]:
         addText site,line
         add site,"\n"
       s last=kind
-  i last="text":
-    add site,"</p>\n"
-  ei last="list":
-    add site,"</ul>\n"
-  ei last="table":
-    add site,"</tbody></table>\n"
+  endKind site,last
   endPage site,"index"
 
 --| makes the page with every word and command
@@ -531,7 +531,7 @@ addLimits site::site,lines::[[char,1000]]:
 --| makes the page with every error message
 makeErrors site::site,lines::[[char,1000]]:
   s messages #[[char,1000],500]
-  s starts=("fail state,\"","failWith state,\"","failNumbers state,\"","failType state,\"") #[[char,30],4]
+  s starts=("fail state,\"","failWith state,\"","failBoth state,\"","failType state,\"") #[[char,30],4]
   s text #[char,1000]
   s at,end #int
   s skip,known #bool
@@ -564,7 +564,7 @@ makeErrors site::site,lines::[[char,1000]]:
   add site,"</ul>\n"
   endPage site,"errors"
   i messages.len=0:
-    p "found no error messages in the compiler\n"
+    w "found no error messages in the compiler\n"
     s site.failed=true
 
 main:
@@ -576,15 +576,15 @@ main:
   readLines site,"haltron.halt",compiler
   readLines site,"README.md",readme
   i site.failed:
-    done
+    HALT
   readWords site,compiler
   makeHome site,readme
   makeWords site,compiler
   makeErrors site,compiler
   i site.words.len=0:
-    p "found no words in the compiler\n"
+    w "found no words in the compiler\n"
     s site.failed=true
   i site.failed:
-    p "the docs aren't finished\n"
-    done
-  p "made ",site.pages.len," pages. Open docs/index.html\n"
+    w "the docs aren't finished\n"
+    HALT
+  w "made ",site.pages.len," pages. Open docs/index.html\n"

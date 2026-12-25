@@ -17,39 +17,78 @@ factorial n::int,result::int 20:
 
 main:
   s result=0 #int
-  s spots=((1,2),(3,4)) #[spot,100]
+  s spots=((1,2),(3,4)) #[spot,100,together]
   factorial 5,result
-  p result,'\n'           -- 120
-  p 10/0,'\n'             -- err, not a crash
-  foreach place in spots:
-    p place.x,'\n'        -- 1 and 3
+  w result,'\n'           -- 120
+  w 10/0,'\n'             -- err, not a crash
+  foreach Spot.x:
+    w Spot.x,'\n'         -- 1 and 3
 ```
 
 - **It always ends.** Loops and self-calls need a known limit, or the program won't build. The `20` above is the most calls `factorial` can make.
 - **It never crashes.** Bad math gives `err`, and array positions loop around, so `a[-1]` is the last spot.
 - **Indents are 2 spaces.** Tabs give an error. In text, write `\t` for a tab.
-- **There are only subroutines.** They give things back by changing what you pass them.
-- **Text is an array of chars.** There's no string type.
+- **There are only subroutines.** They give things back by changing what you pass them: an argument is the thing itself, not a copy.
+- **Text is an array of chars.**
 
 ## Signs
 
 | Sign | What it's for |
 |---|---|
-| `x::int` | The type of a field or an argument. Names can't have a `-` in them. |
+| `x::int` | The type of a field or an argument. |
 | `s x=5 #int` | Makes a new variable. |
 | `x#char` | The same bytes as another type, so `10#char` is `'a'`. Text gets read as a number, so `"42"#int` is 42. |
 | `[int,100]` | An array that fits 100 ints. |
+| `[spot,100,split]` | An array of your own type. It has to say how it's stored, `together` or `split`. |
 | `a[5]` | Spot 5 of an array. The first one is 0. |
 | `a[2..5]` | Spots 2, 3 and 4. Only for `foreach` and `foreachpair`. |
 | `a.len` `a.max` | How many spots are used, and how many fit. |
 | `(1,2,3)` | Things to fill an array or a type with. |
 | `+ - * / % ^` | Math. `%` is modulo, so `7%3` is 1. `^0.5` is a square root. |
-| `= != < > <= >=` | Compares. |
+| `= != < > <= >=` | Compares. Text only works with `=` and `!=`, and any `null` or `err` inside it doesn't count. |
 | `&` `\|` | And, or. |
 | `a@x@b` | Xor: true if just one of them is true. |
 | `a@n@b` | Nor: true if both are false. |
 | `-- note` | A note for people. |
 | `--\| label` | Goes right above a type, a field or a subroutine, and says what it is. |
+
+## Commands
+
+Most commands are one lowercase letter. They only count at the start of a line, so variables can have the same names.
+
+| Command | What it does |
+|---|---|
+| `w "hi ",name,'\n'` | Writes on the screen. |
+| `r line` | Reads a typed line. |
+| `y again` | Asks until it gets a yes or no, and saves it as a bool. |
+| `s` `i` `ei` `e` | Set, if, else if, else. |
+| `j 1,6,roll` | A random number from 1 to 6. |
+| `z 100` | Waits 100 milliseconds. |
+| `k letter` | The key being pressed. |
+| `g` `d` `c` | Opens a window, draws in it, mixes a color. |
+| `h` `m` | Is a key held down, and how far the mouse moved. |
+| `q sum=5 "it should be 5"` | Checks something in a test. |
+| `HALT` | Leaves the subroutine. In `main` that ends the program. It's the only word in capitals. |
+
+To leave a loop early, put the loop in its own subroutine and use `HALT` there:
+
+```elm
+--| finds where letter is in text, or -1
+find text::[char],letter::char,place::int:
+  s place=0
+  foreach other in text:
+    i other=letter:
+      HALT
+    s place=place+1
+  s place=-1
+
+main:
+  s place #int
+  find "hello",'l',place
+  w place,'\n'               -- 2
+```
+
+The [docs](https://larzp123.github.io/HaltTron/words.html) list every word.
 
 ## Types
 
@@ -59,12 +98,12 @@ main:
 main:
   s letter='a' #char
   s number=letter #int
-  p number,'\n'              -- 10
+  w number,'\n'              -- 10
   s yes=number #bool
-  p yes,'\n'                 -- true, because it isn't 0
+  w yes,'\n'                 -- true, because it isn't 0
   s nothing=null #int
   s letter=nothing
-  p letter,'\n'              -- null
+  w letter,'\n'              -- null
 ```
 
 Chars have their own numbers:
@@ -87,10 +126,47 @@ main:
   s count=5 #int
   s x,y=5 #float
   toFloat count,x
-  p x/2,' ',y/2,'\n'         -- 2.5 2.5
+  w x/2,' ',y/2,'\n'         -- 2.5 2.5
 ```
 
 A number you write yourself just works, like the `y=5` above. So does math that mixes them, like `count*0.5`.
+
+## Arrays of your own types
+
+An array of a type you made has to say how it's stored:
+
+```elm
+spot:
+  x::int
+  y::int
+
+main:
+  s near=((1,2),(3,4)) #[spot,100,together]
+  s far=near #[spot,100,split]
+  w far[1].y,'\n'            -- 4
+```
+
+- `together` keeps every item in one piece: `xy xy xy`. Best if you mostly use whole items.
+- `split` keeps every field in one piece: `xxx yyy`. Best for going through one field of many items.
+
+You use both the same way, and copying from one to the other works. An argument says it too, like `spots::[spot,split]`. `split` has two limits: the type can't have an array in it, and an item has to be copied before you can pass it as a whole.
+
+A loop doesn't need two names. `Spot` with a capital is one of the `spots`:
+
+```elm
+spot:
+  x::int
+  y::int
+
+main:
+  s spots=((1,2),(3,4)) #[spot,100,split]
+  foreach Spot:
+    w Spot.x+Spot.y,'\n'     -- 3 and 7
+  foreach Spot.x:
+    s Spot.x=0
+```
+
+`foreach Spot.x:` is the same loop, for when you only need the `x`. `foreach spots.x:` works too, and then it's `spots.x` inside.
 
 ## Words typed after the program's name
 
@@ -99,7 +175,7 @@ A number you write yourself just works, like the `y=5` above. So does math that 
 ```elm
 main name::[char,50],times::int:
   foreach turn in 0..times 100:
-    p "hi ",name,'\n'
+    w "hi ",name,'\n'
 ```
 
 Numbers and text that weren't typed are `null` and empty, and a word that doesn't fit the type is `err`. A list like `words::[[char,50],20]` takes every word that's left.
@@ -109,30 +185,30 @@ Numbers and text that weren't typed are `null` and empty, and a word that doesn'
 ```elm
 main:
   s screen #[[int,320],200]
-  window "colors",320,200
+  g "colors",320,200
   foreach turn in 0..600:
     foreach y in 0..200:
       foreach x in 0..320:
-        color (x+turn)%256,y,128,screen[y][x]
-    draw screen
+        c (x+turn)%256,y,128,screen[y][x]
+    d screen
 ```
 
-You can resize it, and F11 makes it fill the whole screen. `draw` shows at most 60 pictures a second, so this runs for 10 seconds. Closing the window ends the program.
+You can resize it, and F11 makes it fill the whole screen. `d` shows at most 60 pictures a second, so this runs for 10 seconds. Closing the window ends the program.
 
-`held` and `mouse` are for games. This one moves a square with W, A, S, D or the mouse:
+`h` and `m` are for games. This one moves a square with W, A, S, D or the mouse:
 
 ```elm
 main:
   s screen #[[int,160],100]
   s x=80,y=50,moveX,moveY #int
   s up,left,down,right,click #bool
-  window "square",160,100
+  g "square",160,100
   foreach turn in 0..600:
-    held "w",up
-    held "a",left
-    held "s",down
-    held "d",right
-    mouse moveX,moveY,click
+    h "w",up
+    h "a",left
+    h "s",down
+    h "d",right
+    m moveX,moveY,click
     s x=x+moveX/8,y=y+moveY/8
     s:up y=y-1
     s:left x=x-1
@@ -142,22 +218,26 @@ main:
     foreach row in 0..8:
       foreach column in 0..8:
         s screen[y+row][x+column]=16777215
-    draw screen
+    d screen
 ```
 
-`held` also knows `"left"`, `"right"`, `"up"`, `"down"`, `"space"`, `"shift"`, `"ctrl"`, `"alt"`, `"enter"`, `"tab"`, `"backspace"` and `"escape"`. `mouse` says how far the mouse moved since the last time you asked. The window holds on to the mouse until you press Escape, and clicking the window takes it back.
+`h` also knows `"left"`, `"right"`, `"up"`, `"down"`, `"space"`, `"shift"`, `"ctrl"`, `"alt"`, `"enter"`, `"tab"`, `"backspace"` and `"escape"`. `m` says how far the mouse moved since the last time you asked. The window holds on to the mouse until you press Escape, and clicking the window takes it back.
 
 ## Use it
 
-You need gcc. This builds a program and runs it, or shows what's wrong and on which line:
+Haltron runs on 64 bit Windows and makes programs for it. There's nothing else to install. This builds `hello.exe`, or shows what's wrong and on which line:
 
 ```sh
-./halt hello.halt
+./haltron.exe hello.halt
 ```
 
-Anything after the file name goes to the program. Add this folder to your PATH to use `halt` from anywhere.
+Then run it. Anything after its name goes to `main`:
 
-`cost` writes a cost report, `hello.cost.html`, instead of the C file:
+```sh
+./hello.exe
+```
+
+`cost` writes a cost report, `hello.cost.html`, instead of the program:
 
 ```sh
 ./haltron.exe hello.halt cost
@@ -165,19 +245,52 @@ Anything after the file name goes to the program. Add this folder to your PATH t
 
 It has the worst case of every subroutine with constants, like `O(5n)` instead of `O(n)`, the bound of each variable, and the max ops, runs and share of each line, colored by share. Every loop and self-call has a limit, so every bound is a hard limit. [Report for the compiler](https://larzp123.github.io/HaltTron/cost.html).
 
-The compiler is written in Haltron and compiles itself. It turns a program into C, and gcc turns that into an exe, so you can also do it in two steps:
+The compiler is written in Haltron and compiles itself. It writes the machine code into an exe, and leaves out every check it can prove isn't needed: for `null` and `err`, for positions outside an array, for growing one, and for a call limit that can't be reached. The lines of a short subroutine go straight into the ones that call it, what stays the same in a loop is worked out once before it, and simple loops do four turns at once.
 
-```sh
-./haltron.exe hello.halt
-gcc -O2 hello.c -o hello.exe
+Calls right after each other run at the same time on different cores if none of them uses something another one changes, and if they're long enough to be worth it:
+
+```elm
+  fib n-1,a
+  fib n-2,b
 ```
 
-After changing the compiler, have it build the next version of itself:
+That's only for subroutines that don't write, read, or use anything else that's shared, and that can't reach their call limit. The answers are the same as one by one.
+
+After changing the compiler, have it replace itself with the next version, and run its tests:
 
 ```sh
 ./haltron.exe haltron.halt
-gcc -O2 -s haltron.c -o haltron.exe
+./haltron.exe haltron.test.halt
+./haltron.test.exe
 ```
+
+## Tests
+
+Tests go in their own file with the same name, so the tests for `math.halt` are in `math.test.halt`. If `math.halt` has the `factorial` from the top of this page, this tests it:
+
+```elm
+factorialWorks:
+  s result #int
+  factorial 5,result
+  q result=120 "5! should be 120, not ",result
+  factorial 0,result
+  q result=1 "0! should be 1"
+```
+
+Every subroutine in it is a test. It sets up what it needs, and only calls subroutines of `math.halt`. `q` checks a condition. The file has no main: running it runs every test. If they all pass, it writes nothing. If a condition isn't `true`, it writes the line, the name of the test and the text after the condition:
+
+```
+math.test.halt:4: factorialWorks: 5! should be 120, not 24
+```
+
+To build the tests and run them:
+
+```sh
+./haltron.exe math.test.halt
+./math.test.exe
+```
+
+The compiler's own tests are in [haltron.test.halt](haltron.test.halt).
 
 ## Docs
 
@@ -186,7 +299,6 @@ gcc -O2 -s haltron.c -o haltron.exe
 ```sh
 mkdir docs
 ./haltron.exe docs.halt
-gcc -O2 docs.c -o docs.exe
 ./docs.exe
 ./haltron.exe haltron.halt cost
 mv haltron.cost.html docs/cost.html
