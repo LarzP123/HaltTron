@@ -34,10 +34,16 @@ jobs:
       - run: |
           ./haltron.exe haltron.test.halt coverage
           ./haltron.coverage.exe
+      # Codecov never finishes with commit IDs of 64 characters, so it gets the first 40
+      - id: short
+        run: |
+          $commit = "${{ github.event.pull_request.head.sha || github.sha }}"
+          "commit=" + $commit.Substring(0, 40) >> $env:GITHUB_OUTPUT
       - uses: codecov/codecov-action@v7
         with:
           files: haltron.coverage.txt
           disable_search: true
+          override_commit: ${{ steps.short.outputs.commit }}
           # GitHub can't sign in for a pull request from someone's copy of the repo. Codecov takes those without it
           use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
       - uses: actions/upload-artifact@v7
