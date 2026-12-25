@@ -225,7 +225,7 @@ main:
 
 ## Use it
 
-Haltron runs on 64 bit Windows and makes programs for it. There's nothing else to install. This builds `hello.exe`, or shows what's wrong and on which line:
+Haltron runs on 64 bit Windows and makes programs for it. Download [haltron.exe](https://github.com/LarzP123/HaltTron/releases/latest/download/haltron.exe) and put it in the same folder as your code. There's nothing else to install. This builds `hello.exe`, or shows what's wrong and on which line:
 
 ```sh
 ./haltron.exe hello.halt
@@ -290,7 +290,7 @@ To build the tests and run them:
 ./math.test.exe
 ```
 
-The compiler's own tests are in [haltron.test.halt](haltron.test.halt).
+The compiler's own tests are in [haltron.test.halt](haltron.test.halt). On every merge, GitHub builds the compiler with the last release, runs them, and releases the new `haltron.exe`. So the last release always has to be able to build the new code.
 
 ## Docs
 
