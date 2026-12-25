@@ -1,27 +1,24 @@
-# On every merge to main, the last released Haltron builds the new one. The new one builds itself again, runs its tests,
-# makes the docs and its own cost report, and gets released.
+# On every pull request and every merge to main, the last released Haltron builds the new one. The new one builds itself
+# again and runs its tests. After a merge it also makes the docs and its own cost report, and gets released.
 name: Build
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+concurrency: build-${{ github.ref }}
 
-concurrency: build
+env:
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
-  build:
+  test:
     runs-on: windows-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
-    env:
-      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       # if Haltron finds a mistake it makes no exe, so the next line fails
@@ -33,6 +30,37 @@ jobs:
       - run: |
           ./haltron.exe haltron.test.halt
           ./haltron.test.exe
+      # Codecov shows which lines the tests run
+      - run: |
+          ./haltron.exe haltron.test.halt coverage
+          ./haltron.coverage.exe
+      - uses: codecov/codecov-action@v7
+        with:
+          files: haltron.coverage.txt
+          disable_search: true
+          # GitHub can't sign in for a pull request from someone's copy of the repo. Codecov takes those without it
+          use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: haltron
+          path: haltron.exe
+
+  release:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: haltron
       - run: ./haltron.exe docs.halt
       - run: |
           mkdir docs

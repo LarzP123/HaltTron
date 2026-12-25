@@ -304,7 +304,14 @@ To build the tests and run them:
 ./math.test.exe
 ```
 
-The compiler's own tests are in [haltron.test.halt](haltron.test.halt). On every merge, GitHub builds the compiler with the last release, runs them, and releases the new `haltron.exe`. So the last release always has to be able to build the new code.
+`coverage` shows which lines the tests run. The program it makes runs the tests and saves `math.coverage.txt`, a list of lines in the lcov format, with a 1 for the ones that ran and a 0 for the rest:
+
+```sh
+./haltron.exe math.test.halt coverage
+./math.coverage.exe
+```
+
+The compiler's own tests are in [haltron.test.halt](haltron.test.halt). On every pull request, GitHub builds the compiler with the last release, runs them, and sends their coverage to [Codecov](https://app.codecov.io/gh/LarzP123/HaltTron). Its [browser extension](https://docs.codecov.com/docs/the-codecov-browser-extension) shows tested lines in green and the rest in red on GitHub. After a merge it does that again and releases the new `haltron.exe`. So the last release always has to be able to build the new code.
 
 ## Docs
 
