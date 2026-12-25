@@ -1,0 +1,37 @@
+# On every merge to main, Haltron compiles itself, makes the docs, and puts them on GitHub Pages.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: pages
+
+jobs:
+  docs:
+    runs-on: windows-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      # if Haltron finds a mistake it writes no C, so the gcc step after it fails
+      - run: ./haltron.exe haltron.halt
+      - run: gcc -O2 -s haltron.c -o haltron.exe
+      - run: ./haltron.exe docs.halt
+      - run: gcc -O2 docs.c -o docs.exe
+      - run: |
+          mkdir docs
+          ./docs.exe | Tee-Object log.txt
+          if (-not (Select-String "^made" log.txt)) { exit 1 }
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs
+      - id: pages
+        uses: actions/deploy-pages@v5
