@@ -5,586 +5,586 @@
 
 --| a word or command that's part of the language
 word:
-	name::[char,20]
-	--| which table it goes in
-	group::[char,60]
-	--| how to write it
-	example::[char,200]
-	--| what it does
-	about::[char,1000]
+  name::[char,20]
+  --| which table it goes in
+  group::[char,60]
+  --| how to write it
+  example::[char,200]
+  --| what it does
+  about::[char,1000]
 
 --| a subroutine or type in a piece of sample code
 label:
-	name::[char,60]
-	about::[char,1000]
+  name::[char,60]
+  about::[char,1000]
 
 page:
-	--| the name of its file, without .html
-	file::[char,20]
-	title::[char,40]
+  --| the name of its file, without .html
+  file::[char,20]
+  title::[char,40]
 
 --| everything this program knows
 site:
-	pages::[page,10]
-	words::[word,100]
-	--| what the current piece of sample code makes
-	labels::[label,100]
-	--| the web page being made
-	out::[char,8000000]
-	--| true if something went wrong
-	failed::bool
+  pages::[page,10]
+  words::[word,100]
+  --| what the current piece of sample code makes
+  labels::[label,100]
+  --| the web page being made
+  out::[char,8000000]
+  --| true if something went wrong
+  failed::bool
 
 -- ---------- text ----------
 
 --| adds text to the page
 add site::site,text::[char]:
-	concat site.out,text
+  concat site.out,text
 
 --| adds one character, so a web page shows it as it is
 addLetter site::site,letter::char:
-	i letter='<':
-		add site,"&lt;"
-	ei letter='>':
-		add site,"&gt;"
-	ei letter='&':
-		add site,"&amp;"
-	ei letter='"':
-		add site,"&quot;"
-	ei letter='\'':
-		add site,"&#39;"
-	e s site.out[site.out.len]=letter
+  i letter='<':
+    add site,"&lt;"
+  ei letter='>':
+    add site,"&gt;"
+  ei letter='&':
+    add site,"&amp;"
+  ei letter='"':
+    add site,"&quot;"
+  ei letter='\'':
+    add site,"&#39;"
+  e s site.out[site.out.len]=letter
 
 --| adds text, so a web page shows it as it is
 addPlain site::site,text::[char]:
-	foreach letter in text:
-		addLetter site,letter
+  foreach letter in text:
+    addLetter site,letter
 
 --| copies the part of text from start up to end into part
 cut text::[char],start::int,end::int,part::[char]:
-	s part=""
-	foreach letter in text[start..end]:
-		s part[part.len]=letter
+  s part=""
+  foreach letter in text[start..end]:
+    s part[part.len]=letter
 
 --| finds wanted in text, looking from start on. place is -1 if it isn't there
 find text::[char],wanted::[char],start::int,place::int:
-	s piece #[char,60]
-	s place=start
-	foreach letter in text[start..text.len]:
-		i letter=wanted[0]:
-			cut text,place,place+wanted.len,piece
-			i piece=wanted:
-				done
-		s place=place+1
-	s place=-1
+  s piece #[char,60]
+  s place=start
+  foreach letter in text[start..text.len]:
+    i letter=wanted[0]:
+      cut text,place,place+wanted.len,piece
+      i piece=wanted:
+        done
+    s place=place+1
+  s place=-1
 
 --| does text start with wanted?
 startsWith text::[char],wanted::[char],yes::bool:
-	s piece #[char,60]
-	cut text,0,wanted.len,piece
-	s yes=piece=wanted
+  s piece #[char,60]
+  cut text,0,wanted.len,piece
+  s yes=piece=wanted
 
 --| can this be part of a name?
 isName letter::char,yes::bool:
-	s yes=letter>='a'&letter<='z'|letter>='A'&letter<='Z'|letter>='0'&letter<='9'|letter='_'
+  s yes=letter>='a'&letter<='z'|letter>='A'&letter<='Z'|letter>='0'&letter<='9'|letter='_'
 
 --| finds the end of the name that begins at start
 findNameEnd text::[char],start::int,end::int:
-	s yes #bool
-	s end=start
-	foreach letter in text[start..text.len]:
-		isName letter,yes
-		i yes=false:
-			done
-		s end=end+1
+  s yes #bool
+  s end=start
+  foreach letter in text[start..text.len]:
+    isName letter,yes
+    i yes=false:
+      done
+    s end=end+1
 
 --| finds the quote that closes the one at start
 findQuoteEnd text::[char],start::int,end::int:
-	s skip=false #bool
-	s end=start
-	foreach letter in text[start+1..text.len]:
-		s end=end+1
-		i skip:
-			s skip=false
-		ei letter='\\':
-			s skip=true
-		ei letter=text[start]:
-			done
+  s skip=false #bool
+  s end=start
+  foreach letter in text[start+1..text.len]:
+    s end=end+1
+    i skip:
+      s skip=false
+    ei letter='\\':
+      s skip=true
+    ei letter=text[start]:
+      done
 
 --| gets the text after the --| in front of a label
 labelText line::[char],text::[char]:
-	s start #int
-	find line,"--|",0,start
-	s start=start+3
-	s:line[start]=' ' start=start+1
-	cut line,start,line.len,text
+  s start #int
+  find line,"--|",0,start
+  s start=start+3
+  s:line[start]=' ' start=start+1
+  cut line,start,line.len,text
 
 --| reads a file as a list of lines
 readLines site::site,name::[char],lines::[[char,1000]]:
-	s file #[char,4000000]
-	s line #[char,1000]
-	s ok #bool
-	readFile name,file,ok
-	i ok=false:
-		p "can't read ",name,'\n'
-		s site.failed=true
-		done
-	foreach letter in file:
-		i letter='\n':
-			s lines[lines.len]=line,line=""
-		ei line.len<line.max-1:
-			s line[line.len]=letter
-	s:line!="" lines[lines.len]=line
+  s file #[char,4000000]
+  s line #[char,1000]
+  s ok #bool
+  readFile name,file,ok
+  i ok=false:
+    p "can't read ",name,'\n'
+    s site.failed=true
+    done
+  foreach letter in file:
+    i letter='\n':
+      s lines[lines.len]=line,line=""
+    ei line.len<line.max-1:
+      s line[line.len]=letter
+  s:line!="" lines[lines.len]=line
 
 -- ---------- reading the compiler ----------
 
 --| finds the words and commands in the compiler, with their labels
 readWords site::site,lines::[[char,1000]]:
-	s group,text #[char,1000]
-	s new #word
-	s at,end #int
-	s yes,isWord,isCommand #bool
-	foreach line in lines:
-		startsWith line,"\t--|",yes
-		startsWith line,"\taddWord state,\"",isWord
-		startsWith line,"\taddCommand state,\"",isCommand
-		i yes:
-			labelText line,text
-			i text[0]='`'&new.example="":
-				s new.example=text
-			e i new.about!="":
-			  	s new.about[new.about.len]=' '
-			  foreach letter in text:
-			  	s new.about[new.about.len]=letter
-		ei isWord|isCommand:
-			find line,"\"",0,at
-			findQuoteEnd line,at,end
-			cut line,at+1,end,new.name
-			s new.group=group,site.words[site.words.len]=new,new=null
-		e s new=null
-		  startsWith line,"\t-- ",yes
-		  i yes:
-		  	cut line,4,line.len,group
+  s group,text #[char,1000]
+  s new #word
+  s at,end #int
+  s yes,isWord,isCommand #bool
+  foreach line in lines:
+    startsWith line,"  --|",yes
+    startsWith line,"  addWord state,\"",isWord
+    startsWith line,"  addCommand state,\"",isCommand
+    i yes:
+      labelText line,text
+      i text[0]='`'&new.example="":
+        s new.example=text
+      e i new.about!="":
+          s new.about[new.about.len]=' '
+        foreach letter in text:
+          s new.about[new.about.len]=letter
+    ei isWord|isCommand:
+      find line,"\"",0,at
+      findQuoteEnd line,at,end
+      cut line,at+1,end,new.name
+      s new.group=group,site.words[site.words.len]=new,new=null
+    e s new=null
+      startsWith line,"  -- ",yes
+      i yes:
+        cut line,5,line.len,group
 
 -- ---------- showing text ----------
 
 --| adds a line of text with its code, bold and links
 addText site::site,text::[char]:
-	s at=0,next=0,middle,shut #int
-	s inCode=false,bold=false #bool
-	s part #[char,1000]
-	foreach letter in text:
-		i at=next:
-			s next=at+1,shut=-1
-			i letter='[':
-				find text,"](",at,middle
-				i middle>=0:
-					find text,")",middle,shut
-			i letter='`'&inCode:
-				add site,"</code>"
-				s inCode=false
-			ei letter='`':
-				add site,"<code>"
-				s inCode=true
-			ei letter='*'&text[at+1]='*'&inCode=false:
-				i bold:
-					add site,"</b>"
-				e add site,"<b>"
-				s bold=bold=false,next=at+2
-			ei shut>=0&inCode=false:
-				add site,"<a href='"
-				cut text,middle+2,shut,part
-				addPlain site,part
-				add site,"'>"
-				cut text,at+1,middle,part
-				addPlain site,part
-				add site,"</a>"
-				s next=shut+1
-			e addLetter site,letter
-		s at=at+1
+  s at=0,next=0,middle,shut #int
+  s inCode=false,bold=false #bool
+  s part #[char,1000]
+  foreach letter in text:
+    i at=next:
+      s next=at+1,shut=-1
+      i letter='[':
+        find text,"](",at,middle
+        i middle>=0:
+          find text,")",middle,shut
+      i letter='`'&inCode:
+        add site,"</code>"
+        s inCode=false
+      ei letter='`':
+        add site,"<code>"
+        s inCode=true
+      ei letter='*'&text[at+1]='*'&inCode=false:
+        i bold:
+          add site,"</b>"
+        e add site,"<b>"
+        s bold=bold=false,next=at+2
+      ei shut>=0&inCode=false:
+        add site,"<a href='"
+        cut text,middle+2,shut,part
+        addPlain site,part
+        add site,"'>"
+        cut text,at+1,middle,part
+        addPlain site,part
+        add site,"</a>"
+        s next=shut+1
+      e addLetter site,letter
+    s at=at+1
 
 --| adds a piece of code in one of the colors from addStyle. about: what it says when you point at it
 addColor site::site,text::[char],color::[char],about::[char]:
-	add site,"<span class='"
-	add site,color
-	i about!="":
-		add site,"' title='"
-	foreach letter in about:
-		i letter!='`':
-			addLetter site,letter
-	add site,"'>"
-	addPlain site,text
-	add site,"</span>"
+  add site,"<span class='"
+  add site,color
+  i about!="":
+    add site,"' title='"
+  foreach letter in about:
+    i letter!='`':
+      addLetter site,letter
+  add site,"'>"
+  addPlain site,text
+  add site,"</span>"
 
 --| adds a name from some code
 --| first: it starts the line. isType: it's in a place where a type goes
 addName site::site,name::[char],first::bool,isType::bool:
-	foreach label in site.labels:
-		i label.name=name&(first|isType):
-			addColor site,name,"made",label.about
-			done
-	foreach word in site.words:
-		i word.name=name:
-			i word.group="Types"&isType|word.group="Values"&isType=false&first=false|first&word.group!="Types"&word.group!="Values":
-				addColor site,name,"word",word.about
-				done
-	addPlain site,name
+  foreach label in site.labels:
+    i label.name=name&(first|isType):
+      addColor site,name,"made",label.about
+      done
+  foreach word in site.words:
+    i word.name=name:
+      i word.group="Types"&isType|word.group="Values"&isType=false&first=false|first&word.group!="Types"&word.group!="Values":
+        addColor site,name,"word",word.about
+        done
+  addPlain site,name
 
 --| adds one line of code in color
 addCode site::site,line::[char]:
-	s at=0,next=0 #int
-	s first=true,yes,isType #bool
-	s before #char
-	s part #[char,1000]
-	foreach letter in line:
-		i at=next:
-			s next=at+1
-			isName letter,yes
-			i letter='-'&line[at+1]='-':
-				cut line,at,line.len,part
-				addColor site,part,"note",""
-				add site,"\n"
-				done
-			i letter='"'|letter='\'':
-				findQuoteEnd line,at,next
-				s next=next+1
-				cut line,at,next,part
-				addColor site,part,"text",""
-				s first=false
-			ei yes:
-				findNameEnd line,at,next
-				cut line,at,next,part
-				s isType=before='#'|before='['|before=':'&line[at-2]=':'
-				i letter>='0'&letter<='9':
-					addColor site,part,"number",""
-				ei before='.':
-					addPlain site,part
-				e addName site,part,first,isType
-				-- after an e, the next word starts a line too
-				s first=first&part="e"
-			e addLetter site,letter
-			  s:letter!=' '&letter!='\t' first=false
-			s before=line[next-1]
-		s at=at+1
-	add site,"\n"
+  s at=0,next=0 #int
+  s first=true,yes,isType #bool
+  s before #char
+  s part #[char,1000]
+  foreach letter in line:
+    i at=next:
+      s next=at+1
+      isName letter,yes
+      i letter='-'&line[at+1]='-':
+        cut line,at,line.len,part
+        addColor site,part,"note",""
+        add site,"\n"
+        done
+      i letter='"'|letter='\'':
+        findQuoteEnd line,at,next
+        s next=next+1
+        cut line,at,next,part
+        addColor site,part,"text",""
+        s first=false
+      ei yes:
+        findNameEnd line,at,next
+        cut line,at,next,part
+        s isType=before='#'|before='['|before=':'&line[at-2]=':'
+        i letter>='0'&letter<='9':
+          addColor site,part,"number",""
+        ei before='.':
+          addPlain site,part
+        e addName site,part,first,isType
+        -- after an e, the next word starts a line too
+        s first=first&part="e"
+      e addLetter site,letter
+        s:letter!=' '&letter!='\t' first=false
+      s before=line[next-1]
+    s at=at+1
+  add site,"\n"
 
 --| finds everything a piece of sample code makes, with its labels
 readLabels site::site,lines::[[char,1000]],start::int:
-	s about,text,name #[char,1000]
-	s end #int
-	s yes #bool
-	s site.labels=null
-	foreach line in lines[start..lines.len]:
-		startsWith line,"```",yes
-		i yes:
-			done
-		startsWith line,"--|",yes
-		findNameEnd line,0,end
-		i yes:
-			labelText line,text
-			s about=text
-		ei end>0&line[line.len-1]=':':
-			cut line,0,end,name
-			s site.labels[site.labels.len]=(name,about),about=""
-		e s about=""
+  s about,text,name #[char,1000]
+  s end #int
+  s yes #bool
+  s site.labels=null
+  foreach line in lines[start..lines.len]:
+    startsWith line,"```",yes
+    i yes:
+      done
+    startsWith line,"--|",yes
+    findNameEnd line,0,end
+    i yes:
+      labelText line,text
+      s about=text
+    ei end>0&line[line.len-1]=':':
+      cut line,0,end,name
+      s site.labels[site.labels.len]=(name,about),about=""
+    e s about=""
 
 -- ---------- pages ----------
 
 --| adds how the pages look
 addStyle site::site:
-	add site,"<style>\n:root{color-scheme:light dark;--line:#8884;--box:#8881}\n"
-	add site,"body{margin:0;display:grid;grid-template-columns:16rem minmax(0,56rem);gap:2rem;font:16px/1.6 system-ui}\n"
-	add site,"nav{position:sticky;top:0;height:100vh;overflow:auto;box-sizing:border-box;padding:1rem;background:var(--box)}\n"
-	add site,"nav a{display:block;color:inherit;text-decoration:none}nav a:hover,a.here{text-decoration:underline}a.here{font-weight:bold}\n"
-	add site,"main{padding:1rem 1rem 4rem}h2,td,th{border-bottom:1px solid var(--line)}\n"
-	add site,"code,pre{font-family:Consolas,Menlo,monospace;background:var(--box);border-radius:4px}pre{padding:1rem;overflow:auto;tab-size:4}pre code{background:none}\n"
-	add site,"table{width:100%;border-collapse:collapse}td,th{padding:.4rem;text-align:left;vertical-align:top}td:not(:last-child) code{white-space:nowrap}\n"
-	add site,"a{color:light-dark(#0b5cad,#7db7ff)}\n"
-	add site,".word{color:light-dark(#8a3ffc,#c6a5ff)}.made{color:light-dark(#0f766e,#5fd3c4)}.text{color:light-dark(#a33a00,#ffab7a)}.number{color:light-dark(#b3245c,#ff8fb8)}.note,.on{color:light-dark(#646a73,#a0a6af)}\n"
-	add site,"@media(max-width:800px){body{display:block}nav{position:static;height:auto}nav .on,nav .on~a{display:none}table{display:block;overflow:auto}}\n</style>\n"
+  add site,"<style>\n:root{color-scheme:light dark;--line:#8884;--box:#8881}\n"
+  add site,"body{margin:0;display:grid;grid-template-columns:16rem minmax(0,56rem);gap:2rem;font:16px/1.6 system-ui}\n"
+  add site,"nav{position:sticky;top:0;height:100vh;overflow:auto;box-sizing:border-box;padding:1rem;background:var(--box)}\n"
+  add site,"nav a{display:block;color:inherit;text-decoration:none}nav a:hover,a.here{text-decoration:underline}a.here{font-weight:bold}\n"
+  add site,"main{padding:1rem 1rem 4rem}h2,td,th{border-bottom:1px solid var(--line)}\n"
+  add site,"code,pre{font-family:Consolas,Menlo,monospace;background:var(--box);border-radius:4px}pre{padding:1rem;overflow:auto}pre code{background:none}\n"
+  add site,"table{width:100%;border-collapse:collapse}td,th{padding:.4rem;text-align:left;vertical-align:top}td:not(:last-child) code{white-space:nowrap}\n"
+  add site,"a{color:light-dark(#0b5cad,#7db7ff)}\n"
+  add site,".word{color:light-dark(#8a3ffc,#c6a5ff)}.made{color:light-dark(#0f766e,#5fd3c4)}.text{color:light-dark(#a33a00,#ffab7a)}.number{color:light-dark(#b3245c,#ff8fb8)}.note,.on{color:light-dark(#646a73,#a0a6af)}\n"
+  add site,"@media(max-width:800px){body{display:block}nav{position:static;height:auto}nav .on,nav .on~a{display:none}table{display:block;overflow:auto}}\n</style>\n"
 
 --| starts a page: everything above its own text
 startPage site::site,file::[char]:
-	s site.out=""
-	add site,"<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>"
-	foreach page in site.pages:
-		i page.file=file:
-			add site,page.title
-	add site," - Haltron</title>\n"
-	addStyle site
-	add site,"</head>\n<body>\n<nav>\n<b>Haltron</b>\n"
-	foreach page in site.pages:
-		add site,"<a href='"
-		add site,page.file
-		add site,".html'"
-		i page.file=file:
-			add site," class='here' aria-current='page'"
-		add site,">"
-		add site,page.title
-		add site,"</a>\n"
+  s site.out=""
+  add site,"<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>"
+  foreach page in site.pages:
+    i page.file=file:
+      add site,page.title
+  add site," - Haltron</title>\n"
+  addStyle site
+  add site,"</head>\n<body>\n<nav>\n<b>Haltron</b>\n"
+  foreach page in site.pages:
+    add site,"<a href='"
+    add site,page.file
+    add site,".html'"
+    i page.file=file:
+      add site," class='here' aria-current='page'"
+    add site,">"
+    add site,page.title
+    add site,"</a>\n"
 
 --| ends the links on the left, and starts the page's own text
 startMain site::site:
-	add site,"</nav>\n<main>\n"
+  add site,"</nav>\n<main>\n"
 
 --| ends a page and writes its file
 endPage site::site,file::[char]:
-	s name="docs/" #[char,60]
-	s ok #bool
-	add site,"</main>\n</body>\n</html>\n"
-	concat name,file
-	concat name,".html"
-	writeFile name,site.out,ok
-	i ok=false:
-		p "can't write ",name,". Is there a docs folder here?\n"
-		s site.failed=true
+  s name="docs/" #[char,60]
+  s ok #bool
+  add site,"</main>\n</body>\n</html>\n"
+  concat name,file
+  concat name,".html"
+  writeFile name,site.out,ok
+  i ok=false:
+    p "can't write ",name,". Is there a docs folder here?\n"
+    s site.failed=true
 
 --| adds the id for a heading: its text, with - between the words
 addId site::site,text::[char]:
-	s yes #bool
-	foreach letter in text:
-		isName letter,yes
-		i yes:
-			s site.out[site.out.len]=letter
-		ei letter=' ':
-			s site.out[site.out.len]='-'
+  s yes #bool
+  foreach letter in text:
+    isName letter,yes
+    i yes:
+      s site.out[site.out.len]=letter
+    ei letter=' ':
+      s site.out[site.out.len]='-'
 
 --| adds a link to a heading, for the list on the left
 addHeadingLink site::site,text::[char]:
-	add site,"<a href='#"
-	addId site,text
-	add site,"'>"
-	addPlain site,text
-	add site,"</a>\n"
+  add site,"<a href='#"
+  addId site,text
+  add site,"'>"
+  addPlain site,text
+  add site,"</a>\n"
 
 --| adds a heading. tag: h1, h2 or h3
 addHeading site::site,text::[char],tag::[char]:
-	add site,"<"
-	add site,tag
-	add site," id='"
-	addId site,text
-	add site,"'>"
-	addText site,text
-	add site,"</"
-	add site,tag
-	add site,">\n"
+  add site,"<"
+  add site,tag
+  add site," id='"
+  addId site,text
+  add site,"'>"
+  addText site,text
+  add site,"</"
+  add site,tag
+  add site,">\n"
 
 --| adds one box of a table. tag: td or th
 addCell site::site,text::[char],tag::[char]:
-	add site,"<"
-	add site,tag
-	add site,">"
-	addText site,text
-	add site,"</"
-	add site,tag
-	add site,">"
+  add site,"<"
+  add site,tag
+  add site,">"
+  addText site,text
+  add site,"</"
+  add site,tag
+  add site,">"
 
 --| adds one row of a table from README.md, like | a | b |. A | inside a box is written \|
 addRow site::site,line::[char],tag::[char]:
-	s cell #[char,1000]
-	s escaped=false #bool
-	add site,"<tr>"
-	foreach letter in line[1..line.len]:
-		i letter='\\':
-			s escaped=true
-		ei letter='|'&escaped=false:
-			addCell site,cell,tag
-			s cell=""
-		ei letter!=' '|cell!="":
-			s cell[cell.len]=letter,escaped=false
-	add site,"</tr>\n"
+  s cell #[char,1000]
+  s escaped=false #bool
+  add site,"<tr>"
+  foreach letter in line[1..line.len]:
+    i letter='\\':
+      s escaped=true
+    ei letter='|'&escaped=false:
+      addCell site,cell,tag
+      s cell=""
+    ei letter!=' '|cell!="":
+      s cell[cell.len]=letter,escaped=false
+  add site,"</tr>\n"
 
 --| works out what kind of line this is in README.md: code, heading, table, list, text or empty
 readKind line::[char],kind::[char]:
-	s kind="text"
-	s:line="" kind="empty"
-	s:line[0]='#' kind="heading"
-	s:line[0]='|' kind="table"
-	s:line[0]='-'&line[1]=' ' kind="list"
-	s:line[0]='`'&line[1]='`'&line[2]='`' kind="code"
+  s kind="text"
+  s:line="" kind="empty"
+  s:line[0]='#' kind="heading"
+  s:line[0]='|' kind="table"
+  s:line[0]='-'&line[1]=' ' kind="list"
+  s:line[0]='`'&line[1]='`'&line[2]='`' kind="code"
 
 --| makes the home page, from README.md
 makeHome site::site,lines::[[char,1000]]:
-	s kind,last="empty" #[char,10]
-	s text #[char,1000]
-	s at=0 #int
-	s inCode=false,inColor=false,yes #bool
-	startPage site,"index"
-	add site,"<p class='on'>On this page</p>\n"
-	foreach line in lines:
-		startsWith line,"```",yes
-		s:yes inCode=inCode=false
-		startsWith line,"## ",yes
-		i yes&inCode=false:
-			cut line,3,line.len,text
-			addHeadingLink site,text
-	startMain site
-	foreach line in lines:
-		s at=at+1
-		readKind line,kind
-		i inCode&kind!="code":
-			i inColor:
-				addCode site,line
-			e addPlain site,line
-			  add site,"\n"
-		e i kind!=last&last="list":
-		  	add site,"</ul>\n"
-		  ei kind!=last&last="table":
-		  	add site,"</tbody></table>\n"
-		  ei kind!=last&last="text":
-		  	add site,"</p>\n"
-		  i kind="code"&inCode:
-		  	add site,"</code></pre>\n"
-		  	s inCode=false,kind="empty"
-		  ei kind="code":
-		  	add site,"<pre><code>"
-		  	s inCode=true,inColor=line="```"
-		  	readLabels site,lines,at
-		  ei kind="heading":
-		  	i line[1]='#':
-		  		cut line,3,line.len,text
-		  		addHeading site,text,"h2"
-		  	e cut line,2,line.len,text
-		  	  addHeading site,text,"h1"
-		  ei kind="table"&last!="table":
-		  	add site,"<table><thead>"
-		  	addRow site,line,"th"
-		  	add site,"</thead><tbody>\n"
-		  ei kind="table"&line[2]!='-'&line[1]!='-':
-		  	addRow site,line,"td"
-		  ei kind="list":
-		  	i last!="list":
-		  		add site,"<ul>\n"
-		  	cut line,2,line.len,text
-		  	add site,"<li>"
-		  	addText site,text
-		  	add site,"</li>\n"
-		  ei kind="text":
-		  	i last!="text":
-		  		add site,"<p>"
-		  	addText site,line
-		  	add site,"\n"
-		  s last=kind
-	i last="text":
-		add site,"</p>\n"
-	ei last="list":
-		add site,"</ul>\n"
-	ei last="table":
-		add site,"</tbody></table>\n"
-	endPage site,"index"
+  s kind,last="empty" #[char,10]
+  s text #[char,1000]
+  s at=0 #int
+  s inCode=false,inColor=false,yes #bool
+  startPage site,"index"
+  add site,"<p class='on'>On this page</p>\n"
+  foreach line in lines:
+    startsWith line,"```",yes
+    s:yes inCode=inCode=false
+    startsWith line,"## ",yes
+    i yes&inCode=false:
+      cut line,3,line.len,text
+      addHeadingLink site,text
+  startMain site
+  foreach line in lines:
+    s at=at+1
+    readKind line,kind
+    i inCode&kind!="code":
+      i inColor:
+        addCode site,line
+      e addPlain site,line
+        add site,"\n"
+    e i kind!=last&last="list":
+        add site,"</ul>\n"
+      ei kind!=last&last="table":
+        add site,"</tbody></table>\n"
+      ei kind!=last&last="text":
+        add site,"</p>\n"
+      i kind="code"&inCode:
+        add site,"</code></pre>\n"
+        s inCode=false,kind="empty"
+      ei kind="code":
+        add site,"<pre><code>"
+        s inCode=true,inColor=line="```"|line="```lua"
+        readLabels site,lines,at
+      ei kind="heading":
+        i line[1]='#':
+          cut line,3,line.len,text
+          addHeading site,text,"h2"
+        e cut line,2,line.len,text
+          addHeading site,text,"h1"
+      ei kind="table"&last!="table":
+        add site,"<table><thead>"
+        addRow site,line,"th"
+        add site,"</thead><tbody>\n"
+      ei kind="table"&line[2]!='-'&line[1]!='-':
+        addRow site,line,"td"
+      ei kind="list":
+        i last!="list":
+          add site,"<ul>\n"
+        cut line,2,line.len,text
+        add site,"<li>"
+        addText site,text
+        add site,"</li>\n"
+      ei kind="text":
+        i last!="text":
+          add site,"<p>"
+        addText site,line
+        add site,"\n"
+      s last=kind
+  i last="text":
+    add site,"</p>\n"
+  ei last="list":
+    add site,"</ul>\n"
+  ei last="table":
+    add site,"</tbody></table>\n"
+  endPage site,"index"
 
 --| makes the page with every word and command
 makeWords site::site,lines::[[char,1000]]:
-	s group #[char,60]
-	startPage site,"words"
-	add site,"<p class='on'>On this page</p>\n"
-	foreach word in site.words:
-		i word.group!=group:
-			s group=word.group
-			addHeadingLink site,group
-	addHeadingLink site,"How big a program can be"
-	startMain site
-	add site,"<h1>Words and commands</h1>\n<p>Everything that's built into the language.</p>\n"
-	s group=""
-	foreach word in site.words:
-		i word.group!=group:
-			i group!="":
-				add site,"</tbody></table>\n"
-			s group=word.group
-			addHeading site,group,"h2"
-			add site,"<table><thead><tr><th>Name</th><th>How to write it</th><th>What it does</th></tr></thead><tbody>\n"
-		add site,"<tr id='"
-		add site,word.name
-		add site,"'><td><code>"
-		add site,word.name
-		add site,"</code></td>"
-		addCell site,word.example,"td"
-		addCell site,word.about,"td"
-		add site,"</tr>\n"
-	add site,"</tbody></table>\n"
-	addLimits site,lines
-	endPage site,"words"
+  s group #[char,60]
+  startPage site,"words"
+  add site,"<p class='on'>On this page</p>\n"
+  foreach word in site.words:
+    i word.group!=group:
+      s group=word.group
+      addHeadingLink site,group
+  addHeadingLink site,"How big a program can be"
+  startMain site
+  add site,"<h1>Words and commands</h1>\n<p>Everything that's built into the language.</p>\n"
+  s group=""
+  foreach word in site.words:
+    i word.group!=group:
+      i group!="":
+        add site,"</tbody></table>\n"
+      s group=word.group
+      addHeading site,group,"h2"
+      add site,"<table><thead><tr><th>Name</th><th>How to write it</th><th>What it does</th></tr></thead><tbody>\n"
+    add site,"<tr id='"
+    add site,word.name
+    add site,"'><td><code>"
+    add site,word.name
+    add site,"</code></td>"
+    addCell site,word.example,"td"
+    addCell site,word.about,"td"
+    add site,"</tr>\n"
+  add site,"</tbody></table>\n"
+  addLimits site,lines
+  endPage site,"words"
 
 --| adds a table of limits, from the fields in the compiler with a label that starts with "the most"
 addLimits site::site,lines::[[char,1000]]:
-	s text,number #[char,1000]
-	s yes,isLimit=false #bool
-	addHeading site,"How big a program can be","h2"
-	add site,"<p>The compiler says so if a program is too big for it. These have to stay under:</p>\n<table><thead><tr><th>What</th><th>Limit</th></tr></thead><tbody>\n"
-	foreach line in lines:
-		i isLimit:
-			-- the size is the last number of the field
-			s number=""
-			foreach letter in line:
-				i letter>='0'&letter<='9':
-					s number[number.len]=letter
-				ei letter=',':
-					s number=""
-			add site,"<tr>"
-			addCell site,text,"td"
-			addCell site,number,"td"
-			add site,"</tr>\n"
-		startsWith line,"\t--| the most ",isLimit
-		i isLimit:
-			cut line,14,line.len,text
-	add site,"</tbody></table>\n"
+  s text,number #[char,1000]
+  s yes,isLimit=false #bool
+  addHeading site,"How big a program can be","h2"
+  add site,"<p>The compiler says so if a program is too big for it. These have to stay under:</p>\n<table><thead><tr><th>What</th><th>Limit</th></tr></thead><tbody>\n"
+  foreach line in lines:
+    i isLimit:
+      -- the size is the last number of the field
+      s number=""
+      foreach letter in line:
+        i letter>='0'&letter<='9':
+          s number[number.len]=letter
+        ei letter=',':
+          s number=""
+      add site,"<tr>"
+      addCell site,text,"td"
+      addCell site,number,"td"
+      add site,"</tr>\n"
+    startsWith line,"  --| the most ",isLimit
+    i isLimit:
+      cut line,15,line.len,text
+  add site,"</tbody></table>\n"
 
 --| makes the page with every error message
 makeErrors site::site,lines::[[char,1000]]:
-	s messages #[[char,1000],500]
-	s starts=("fail state,\"","failWith state,\"","failNumbers state,\"","failType state,\"") #[[char,30],4]
-	s text #[char,1000]
-	s at,end #int
-	s skip,known #bool
-	startPage site,"errors"
-	startMain site
-	add site,"<h1>Error messages</h1>\n<p>Everything the compiler can complain about. The <i>…</i> parts are filled in with names from your code.</p>\n<ul>\n"
-	foreach line in lines:
-		s at=-1
-		foreach start in starts:
-			i at<0:
-				find line,start,0,at
-		i at>=0:
-			find line,"\"",at,at
-			findQuoteEnd line,at,end
-			cut line,at+1,end,text
-			s known=false
-			foreach message in messages:
-				s:message=text known=true
-			i known=false:
-				s messages[messages.len]=text,skip=false
-				add site,"<li>"
-				foreach letter in text:
-					i skip=false&letter='\\':
-						s skip=true
-					ei skip=false&(letter='%'|letter='$'):
-						add site,"<i>…</i>"
-					e addLetter site,letter
-					  s skip=false
-				add site,"</li>\n"
-	add site,"</ul>\n"
-	endPage site,"errors"
-	i messages.len=0:
-		p "found no error messages in the compiler\n"
-		s site.failed=true
+  s messages #[[char,1000],500]
+  s starts=("fail state,\"","failWith state,\"","failNumbers state,\"","failType state,\"") #[[char,30],4]
+  s text #[char,1000]
+  s at,end #int
+  s skip,known #bool
+  startPage site,"errors"
+  startMain site
+  add site,"<h1>Error messages</h1>\n<p>Everything the compiler can complain about. The <i>…</i> parts are filled in with names from your code.</p>\n<ul>\n"
+  foreach line in lines:
+    s at=-1
+    foreach start in starts:
+      i at<0:
+        find line,start,0,at
+    i at>=0:
+      find line,"\"",at,at
+      findQuoteEnd line,at,end
+      cut line,at+1,end,text
+      s known=false
+      foreach message in messages:
+        s:message=text known=true
+      i known=false:
+        s messages[messages.len]=text,skip=false
+        add site,"<li>"
+        foreach letter in text:
+          i skip=false&letter='\\':
+            s skip=true
+          ei skip=false&(letter='%'|letter='$'):
+            add site,"<i>…</i>"
+          e addLetter site,letter
+            s skip=false
+        add site,"</li>\n"
+  add site,"</ul>\n"
+  endPage site,"errors"
+  i messages.len=0:
+    p "found no error messages in the compiler\n"
+    s site.failed=true
 
 main:
-	s site #site
-	s compiler #[[char,1000],20000]
-	s readme #[[char,1000],2000]
-	s site.failed=false
-	s site.pages=(("index","Home"),("words","Words and commands"),("errors","Error messages"))
-	readLines site,"haltron.halt",compiler
-	readLines site,"README.md",readme
-	i site.failed:
-		done
-	readWords site,compiler
-	makeHome site,readme
-	makeWords site,compiler
-	makeErrors site,compiler
-	i site.words.len=0:
-		p "found no words in the compiler\n"
-		s site.failed=true
-	i site.failed:
-		p "the docs aren't finished\n"
-		done
-	p "made ",site.pages.len," pages. Open docs/index.html\n"
+  s site #site
+  s compiler #[[char,1000],20000]
+  s readme #[[char,1000],2000]
+  s site.failed=false
+  s site.pages=(("index","Home"),("words","Words and commands"),("errors","Error messages"))
+  readLines site,"haltron.halt",compiler
+  readLines site,"README.md",readme
+  i site.failed:
+    done
+  readWords site,compiler
+  makeHome site,readme
+  makeWords site,compiler
+  makeErrors site,compiler
+  i site.words.len=0:
+    p "found no words in the compiler\n"
+    s site.failed=true
+  i site.failed:
+    p "the docs aren't finished\n"
+    done
+  p "made ",site.pages.len," pages. Open docs/index.html\n"
