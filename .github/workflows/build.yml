@@ -1,5 +1,6 @@
-# On every merge to main, Haltron compiles itself, makes the docs and its own cost report, and puts them on GitHub Pages.
-name: Docs
+# On every merge to main, the last released Haltron builds the new one. The new one builds itself again, runs its tests,
+# makes the docs and its own cost report, and gets released.
+name: Build
 
 on:
   push:
@@ -7,24 +8,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
-concurrency: pages
+concurrency: build
 
 jobs:
-  docs:
+  build:
     runs-on: windows-latest
     environment:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      # if Haltron finds a mistake it makes no exe, so the step after it fails
+      # if Haltron finds a mistake it makes no exe, so the next line fails
       - run: |
-          mv haltron.exe old.exe
+          gh release download --pattern haltron.exe --output old.exe
           ./old.exe haltron.halt
+          mv haltron.exe new.exe
+          ./new.exe haltron.halt
       - run: |
           ./haltron.exe haltron.test.halt
           ./haltron.test.exe
@@ -42,3 +47,4 @@ jobs:
           path: docs
       - id: pages
         uses: actions/deploy-pages@v5
+      - run: gh release create v${{ github.run_number }} haltron.exe --target ${{ github.sha }} --generate-notes --latest
