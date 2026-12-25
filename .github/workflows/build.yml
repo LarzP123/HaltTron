@@ -47,4 +47,8 @@ jobs:
           path: docs
       - id: pages
         uses: actions/deploy-pages@v5
-      - run: gh release create v${{ github.run_number }} haltron.exe --target ${{ github.sha }} --generate-notes --latest
+      # each release is the number after the last one
+      - run: |
+          $last = gh release view --json tagName --jq .tagName
+          $next = 1 + ($last -replace "\D")
+          gh release create $next haltron.exe --title $next --target ${{ github.sha }} --generate-notes --latest
