@@ -2,6 +2,7 @@
 -- It turns prog.halt into prog.exe, a Windows program. It writes the machine code itself.
 -- use: haltron prog.halt
 -- or:  haltron prog.halt cost   to write a cost report
+-- or:  haltron prog.test.halt coverage   for tests that show which lines they run
 --
 -- Steps: read the lines, find the types and subroutines, check them, plan where each variable goes,
 -- write the machine code, add the routines it needs, and put it all in an .exe file.
@@ -22,6 +23,8 @@ line:
   isMade::bool
   --| the most characters in one line
   text::[char,1000]
+  --| label of where the coverage file says if it ran, if it's in there
+  mark::int
 
 --| a switch, cut into its parts
 switch:
@@ -770,8 +773,8 @@ compiler:
   file::[char,40000000]
   --| true while counting what lines cost
   isCounting::bool
-  --| true if every call stays a call, so the costs of a line are its own
-  keepsCalls::bool
+  --| what to make: "cost", "coverage", or a program if it's empty. Only a program gets inlined calls, so the lines in the others are its own
+  goal::[char,10]
   --| positions of the line and subroutine being counted
   at::int
   sub::int
@@ -5993,7 +5996,7 @@ fourCode state::compiler,line::line,loop::loop:
 --| That changes while planning, but the places for variables have to be the same every time
 couldBeFour state::compiler,line::line,yes::bool:
   s word #[char,1000]
-  s yes=state.isCounting=false&state.failed=false&line.end-line.place<40
+  s yes=state.isCounting=false&state.failed=false&line.mark=null&line.end-line.place<40
   i yes=false HALT
   isChanged state,state.words[1],yes
   s yes=yes=false
@@ -6478,6 +6481,7 @@ doElse state::compiler,isMade::bool,end::int,next::int,skip::int,after::int 1000
     HALT
   codeNumbers state,"jmp @$; @$:",(after,skip)
   jumpLabel state,skipThis
+  markLine state,state.lines[next]
   i isElse=false s condition=state.words[2]
     jumpUnless state,condition,skipThis
     s state.spots=oldSpots
@@ -6637,6 +6641,10 @@ skipCalls state::compiler,first::int,end::int:
     s:state.subs[state.sub].levels=0 parts=null
     i parts.len>0 inlineSelf state,state.subs[state.sub],parts
 
+--| turns the 0 of a line in the coverage file into a 1 once it runs
+markLine state::compiler,line::line:
+  i line.mark!=null codeNumbers state,"mov byte [@$],49",(line.mark)
+
 --| the lines from first up to end
 doBlock state::compiler,first::int,end::int 1000000:
   s oldCount=state.variableCount,oldStart=state.blockStart,oldFrame=state.frame,oldSpots=state.spots,oldFacts=state.factCount,firstHome=state.homeCount,next=first,last #int
@@ -6646,6 +6654,7 @@ doBlock state::compiler,first::int,end::int 1000000:
   foreach line in state.lines[first..end]:
     i state.failed HALT
     i line.place=next openLine state,line
+      markLine state,line
       s state.held.ints=0,state.held.floats=0
       s next=line.end,word=state.words[0],hasLines=line.end>line.place+1
       i word="e" fail state,"this isn't right after an i"
@@ -6665,7 +6674,9 @@ doBlock state::compiler,first::int,end::int 1000000:
           openLine state,line
         s:state.isCommitting&last-line.place>state.subs[state.sub].chain state.subs[state.sub].chain=last-line.place
         i state.isCommitting|last=line.place doCall state
-        e doChain state,line.place,last
+        e foreach other in state.lines[line.place+1..last]:
+            markLine state,other
+          doChain state,line.place,last
           s next=last
           i state.isSplitting skipCalls state,line.place,last
       i word!="i"&word!="foreach"&word!="foreachpair" addSigns state
@@ -6726,7 +6737,7 @@ isShort state::compiler,sub::subroutine,yes::bool:
   s last=state.lines[first].end #int
   s parts #[[char,1000],500]
   s part #[char,1000]
-  s yes=state.isQuiet=false&state.isCounting=false&sub.memory=0&(sub.limit=""|sub.isFree&sub.isShallow)
+  s yes=state.isQuiet=false&state.isCounting=false&state.goal=""&sub.memory=0&(sub.limit=""|sub.isFree&sub.isShallow)
   foreach arg in sub.args:
     s:arg.isResult results=results+1
     s:arg.isResult&arg.register=null yes=false
@@ -6816,6 +6827,7 @@ addSub state::compiler,sub::subroutine:
   -- the short way did the first if, so it isn't true here
   i isEarly openLine state,state.lines[sub.line+1]
     noteElse state,state.words[1],state.factCount
+  markLine state,state.lines[sub.line]
   doBlock state,first,state.lines[sub.line].end
   i state.failed|state.isCounting HALT
   endSub state,sub,limits,out,flag
@@ -6974,7 +6986,7 @@ measureSub state::compiler,sub::subroutine 1000000:
   foreach edge in state.edges[sub.firstEdge..sub.lastEdge]:
     measureSub state,state.subs[edge.to]
     s:state.subs[edge.to].isInlined size=size+state.subs[edge.to].size
-  s sub.size=size,sub.isInlined=size<=4|size*(sub.callers-1)<=40
+  s sub.size=size,sub.isInlined=state.goal=""&(size<=4|size*(sub.callers-1)<=40)
 
 --| decides how many levels of calls to itself go straight into a subroutine
 measureSelf state::compiler,sub::subroutine:
@@ -6983,7 +6995,7 @@ measureSelf state::compiler,sub::subroutine:
   s sub.levels=0,sub.inside=0
   foreach edge in state.edges[sub.firstEdge..sub.lastEdge]:
     s:edge.to=sub.place calls=calls+1
-  i calls=0|sub.isAlone=false|sub.memory>0|sub.line>=state.firstTest HALT
+  i state.goal!=""|calls=0|sub.isAlone=false|sub.memory>0|sub.line>=state.firstTest HALT
   foreach level in 1..4:
     s more=more*calls,all=all+more
     s:all<24 sub.levels=level
@@ -7142,7 +7154,62 @@ addTests state::compiler:
     i sub.line>=state.firstTest s name.kind="text",name.text=sub.name
       literalToCode state,name,value
       codeBoth state,"lea rax,%; mov qword [testName],rax; call @$",(value.code),(sub.label)
+  i state.goal="coverage" saveCoverage state
   code state,"call finish"
+
+--| gives every line in a subroutine of the program a label, for its place in the coverage file
+addMarks state::compiler:
+  s mark,number=0 #int
+  foreach sub in state.subs:
+    i sub.line<state.firstTest foreach line in state.lines[sub.line..state.lines[sub.line].end]:
+        -- a line in the file can be more than one line here
+        i line.number!=number newLabel state,mark
+          s number=line.number
+        s line.mark=mark
+
+--| makes the coverage file, in state.file: a list of every line that could run, with a 0 after its number. Codecov can read it.
+--| start: where it goes in the data
+listLines state::compiler,start::int:
+  s number=0 #int
+  s state.file="SF:"
+  concat state.file,state.fileName
+  foreach line in state.lines[0..state.firstTest]:
+    i line.mark!=null&line.number!=number s number=line.number
+      concat state.file,"\nDA:"
+      addNumber state.file,number
+      concat state.file,",0"
+      s state.labels[line.mark]=(start+state.file.len-1,2)
+  concat state.file,"\nend_of_record\n"
+
+--| puts the coverage file in the program, which saves it after the tests
+saveCoverage state::compiler:
+  s name #[char,320]
+  s text #node
+  s value #value
+  s list,place,failed #int
+  nameOutput state,state.fileName,".coverage.txt",name
+  jumpLabel state,list
+  jumpLabel state,place
+  jumpLabel state,failed
+  startData state,list
+  listLines state,state.data.len
+  concat state.data,state.file
+  startData state,place
+  concat state.data,name
+  addBytes state,state.data,0,1
+  codeNumbers state,"call flush; mov rcx,@$; mov edx,1073741824; mov r8d,2; call openFile; mov [rsp+48],rax; cmp rax,-1; je @$",(place,failed)
+  codeNumbers state,"mov rcx,rax; mov rdx,@$; mov r8d,$; lea r9,[rsp+40]; mov qword [rsp+32],0; call [WriteFile]; mov rcx,[rsp+48]; call closeFile",(list,state.file.len)
+  s text.kind="text",text.text="made "
+  concat text.text,name
+  concat text.text,"\n"
+  literalToCode state,text,value
+  codeWith state,"lea rcx,%; call printText; call finish",(value.code)
+  putLabel state,failed
+  s text.text="can't write "
+  concat text.text,name
+  concat text.text,"\n"
+  literalToCode state,text,value
+  codeWith state,"lea rcx,%; call printText; mov [exitCode],1",(value.code)
 
 --| finds main, and fails if something is wrong with it
 findMain state::compiler,main::int:
@@ -7160,6 +7227,8 @@ compile state::compiler:
   s main,last #int
   findMain state,main
   i state.failed HALT
+  -- this decides how some lines are done, so it comes before everything else
+  i state.goal="coverage" addMarks state
   foreach sub in state.subs:
     findCircle state,sub
   foreach sub in state.subs:
@@ -7170,7 +7239,7 @@ compile state::compiler:
     foreach link in state.isLoose[sub.firstLink..state.isLoose.len]:
       s link=false
   checkSubs state
-  i state.failed=false&state.keepsCalls=false fixSizes state
+  i state.failed=false&state.goal!="cost" fixSizes state
     inlineSubs state
   i state.failed HALT
   foreach sub in state.subs:
@@ -8738,7 +8807,7 @@ addLanguage state::compiler:
 --| fills in what the language starts with
 setUp state::compiler:
   s place #int
-  s state.failed=false,state.isCounting=false,state.keepsCalls=false,state.isSplitting=false,state.usesCores=false,state.isPlanning=false,state.isQuiet=false
+  s state.failed=false,state.isCounting=false,state.goal="",state.isSplitting=false,state.usesCores=false,state.isPlanning=false,state.isQuiet=false
   s state.variableCount=0,state.blockStart=0,state.frame=0,state.spaceSize=0,state.routine=0,state.rounds=0
   s state.registers=("rbx","rsi","rdi","r12","r13","r14","r15","xmm6","xmm7","xmm8","xmm9","xmm10","xmm11","xmm12","xmm13","xmm14","xmm15")
   s state.halfRegisters=("ebx","esi","edi","r12d","r13d","r14d","r15d")
@@ -8791,19 +8860,19 @@ compileLines state::compiler:
   i state.failed=false findChanges state
   i state.failed=false compile state
 
---| file: the program to build. what: cost to write a cost report instead
+--| file: the program to build. what: cost to write a cost report instead, or coverage for tests that show which lines they run
 main file::[char,300],what::[char,10]:
   s state #compiler
   s ok,isTest #bool
   s name #[char,320]
-  i file=""|what!=""&what!="cost" w "use: haltron prog.halt\nor:  haltron prog.test.halt\nor:  haltron prog.halt cost\n"
-    HALT
   findProgram file,state.fileName,isTest
+  i file=""|what!=""&what!="cost"&(what!="coverage"|isTest=false) w "use: haltron prog.halt\nor:  haltron prog.test.halt\nor:  haltron prog.halt cost\nor:  haltron prog.test.halt coverage\n"
+    HALT
   readFile state.fileName,state.source,ok
   i ok=false w "can't open ",state.fileName,'\n'
     HALT
   setUp state
-  s state.keepsCalls=what="cost"
+  s state.goal=what
   readLines state
   i isTest&state.failed=false readTests state,file,ok
     i ok=false w "can't open ",file,'\n'
@@ -8813,6 +8882,7 @@ main file::[char,300],what::[char,10]:
   i state.failed w state.error
     HALT
   i what="cost" nameOutput state,file,".cost.html",name
+  e i what="coverage" nameOutput state,state.fileName,".coverage.exe",name
   e nameOutput state,file,".exe",name
   writeFile name,state.file,ok
   i ok=false w "can't write ",name,'\n'

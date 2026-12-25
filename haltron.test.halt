@@ -1376,6 +1376,25 @@ callLimits:
   q state.subs[0].isFree "fits 8 makes 67 calls, so it never gets to 200"
   q state.subs[1].isFree=false "stops 8 makes 67 calls, so it has to stop at 60"
 
+coverage:
+  s state #compiler
+  s place #int
+  s state.fileName="x.halt",state.testName="x.test.halt",state.source="-- a note\ndog:\n  age::int\nf n::int:\n  i n>1&n<3 w n\n    s n=1\n\nmain:\n  f 1\n"
+  setUp state
+  s state.goal="coverage"
+  readLines state
+  s state.firstTest=state.lines.len,state.inTest=true,state.source="works:\n  f 1\n"
+  readLines state
+  compileLines state
+  q state.error=""&state.file[0]='M' "it should build, but it says: ",state.error
+  q state.lines[1].mark=null&state.lines[state.firstTest].mark=null "types and tests aren't in the list"
+  q state.lines[3].mark=state.lines[4].mark "two commands on one line have one place"
+  listLines state,100
+  q state.file="SF:x.halt\nDA:4,0\nDA:5,0\nDA:6,0\nDA:8,0\nDA:9,0\nend_of_record\n" "the list is ",state.file
+  foreach line in state.lines[2..state.firstTest]:
+    s place=state.labels[line.mark].place-100
+    q state.file[place]='0'&state.file[place+1]='\n' "this line's place isn't its 0: ",line.text
+
 buildingTwice:
   s first #[char,50000]
   foreach turn in 0..2:
