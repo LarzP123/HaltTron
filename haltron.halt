@@ -1,6 +1,7 @@
 -- The Haltron compiler, written in Haltron.
 -- It turns prog.halt into prog.c, which gcc can build.
 -- use: haltron prog.halt
+-- or:  haltron prog.halt cost   to write a cost report
 --
 -- Steps: read the lines, find the types and subroutines, check them, write C.
 
@@ -62,6 +63,8 @@ argument:
   type::int
   --| true if the subroutine changes it
   changes::bool
+  --| true if it can be something else when the subroutine calls itself
+  moves::bool
 
 subroutine:
   --| its position in the list of subroutines
@@ -119,6 +122,13 @@ variable:
   isPointer::bool
   --| true if the compiler knows how big it can get
   known::bool
+  --| how it's written, starting from where it was first made. The x in foreach x in nums is nums[]
+  path::[char,300]
+  --| which argument it comes from, or -1
+  root::int
+  --| if it's known: the smallest and biggest it can be
+  low::float
+  high::float
 
 --| what an expression turns into
 value:
@@ -130,6 +140,76 @@ value:
   typeCode::[char,1000]
   --| true if it's a whole number written in the code, so 5 can be 5.0 too
   isWritten::bool
+  --| like the path and root of a variable. Empty if it isn't a place
+  path::[char,300]
+  root::int
+
+--| a size that costs depend on, like the length of an array
+amount:
+  --| its position in the list of amounts
+  place::int
+  --| how it's written, like nums.len
+  text::[char,300]
+  --| the subroutine it's in
+  sub::int
+  --| which argument it comes from, or -1
+  root::int
+  --| the biggest it gets
+  most::float
+  --| false if most is a guess
+  isKnown::bool
+  --| how it's shown, like n
+  letter::[char,60]
+
+--| part of a cost, like the 5n in 5n+3
+term:
+  count::float
+  --| how many zeros go after count: the real number is count*10^power
+  power::int
+  --| the positions of the amounts it's multiplied by
+  amounts::[int,6]
+
+--| how many steps something takes: all of these added up
+cost:
+  terms::[term,20]
+
+--| the call on a line
+call:
+  --| the subroutine, or -1
+  sub::int
+  --| position of its first argument in the list of given things
+  first::int
+
+--| what a call gives for one argument
+given:
+  --| the path and root of a place, or the code of something else. Empty if there's no telling
+  text::[char,300]
+  root::int
+  --| its type if it's a place, or -1
+  type::int
+  --| its value or its length if that's known, or -1
+  number::float
+
+--| what a subroutine costs
+tally:
+  --| 1 while adding it up, 2 when finished
+  step::int
+  --| how many other subroutines were being added up when it started
+  depth::int
+  --| when it was found while looking for circles, and the first one it can get back to
+  order::int
+  low::int
+  --| the same number for subroutines that can end up calling each other
+  circle::int
+  --| true once total is right for a call from outside its circle
+  isFinished::bool
+  --| true if total is only an estimate that's never too low
+  isEstimate::bool
+  --| how many calls it can make
+  limit::cost
+  total::cost
+  --| the total while its circle is being added up
+  inside::cost
 
 --| everything the compiler knows
 compiler:
@@ -195,6 +275,36 @@ compiler:
   nulls::[[char,8],4]
   --| C for the err of each
   errs::[[char,8],4]
+  --| true while counting what lines cost
+  isCounting::bool
+  --| positions of the line and subroutine being counted
+  at::int
+  sub::int
+  --| the steps on each line, not counting what's inside it or the subroutine it calls
+  costs::[cost,50000]
+  --| the most turns of each loop
+  turns::[cost,50000]
+  calls::[call,50000]
+  gives::[given,200000]
+  amounts::[amount,50000]
+  tallies::[tally,5000]
+  --| what each line costs with its call, and how many times it runs
+  lineCosts::[cost,50000]
+  lineRuns::[cost,50000]
+  --| how many subroutines are being added up right now
+  depth::int
+  --| the depth of the first of those that got called again
+  lowest::int
+  --| how many blocks were added up, to notice programs that go around in too many ways
+  walks::int
+  --| subroutines whose circle isn't known yet, and how many
+  stack::[int,5000]
+  stackSize::int
+  --| for circles with too many ways around: the most that calling another one in the circle can cost
+  isRough::bool
+  isEstimate::bool
+  rough::float
+  roughPower::int
 
 -- ---------- errors ----------
 
@@ -498,7 +608,7 @@ openLine state::compiler,line::line:
   s:line.text[size-1]=':' size=size-1
   cut state,line.text,0,size,text
   split state,text,' ',state.words
-  s state.nodes=null
+  s state.nodes=null,state.at=line.place
   pointAt state,line
 
 -- ---------- types ----------
@@ -1272,7 +1382,7 @@ placeToC state::compiler,node::node,making::bool,value::value 1000000:
   s place #int
   s left #value
   s name #[char,1000]
-  s value=(0,"","")
+  s value=(0,"","",false,"",-1)
   i state.failed:
     done
   i node.kind="text"&making=false:
@@ -1284,7 +1394,7 @@ placeToC state::compiler,node::node,making::bool,value::value 1000000:
     i place<0:
       failWith state,"% was never made. Give it a type, like: s %=0 #int",(node.text,node.text)
       done
-    s value=(state.variables[place].type,state.variables[place].code,state.variables[place].typeCode)
+    s value=(state.variables[place].type,state.variables[place].code,state.variables[place].typeCode,false,state.variables[place].path,state.variables[place].root)
     i value.type<4&state.variables[place].isPointer:
       build state,value.code,"(char*)%",(value.code)
     ei value.type<4:
@@ -1296,7 +1406,9 @@ placeToC state::compiler,node::node,making::bool,value::value 1000000:
       failWith state,".% doesn't work on %",(node.text,name)
     foreach field in state.types[left.type].fields:
       i field.name=node.text&state.failed=false:
-        s value.type=field.type
+        s value.type=field.type,value.path=left.path,value.root=left.root
+        concat value.path,"."
+        concat value.path,field.name
         buildNumbers state,value.code,"fl(%,$)",(left.code),(field.offset)
         typeToC state,value.type,value.typeCode
         done
@@ -1318,7 +1430,8 @@ itemToC state::compiler,node::node,making::bool,value::value:
   convert state,right,0,spot
   i state.failed:
     done
-  s value.type=state.types[left.type].itemType
+  s value.type=state.types[left.type].itemType,value.path=left.path,value.root=left.root
+  concat value.path,"[]"
   s sized=state.types[value.type].sized #bool
   i sized:
     typeToC state,value.type,value.typeCode
@@ -1339,7 +1452,7 @@ valueToC state::compiler,node::node,value::value 1000000:
   s first,second #[char,20000]
   s place #int
   s found=false #bool
-  s value=(0,"","")
+  s value=(0,"","",false,"",-1)
   i state.failed:
     done
   i node.kind="number":
@@ -1445,6 +1558,8 @@ castToC state::compiler,node::node,value::value:
   isText state,from.type,fromText
   i state.failed:
     done
+  i fromText:
+    addCopy state,from
   i fromText&value.type=0:
     build state,value.code,"text2i(%)",(from.code)
   ei fromText&value.type=1:
@@ -1501,6 +1616,7 @@ compareToC state::compiler,node::node,value::value:
   isText state,right.type,rightText
   s value.type=3
   i leftText&rightText&isEqual:
+    addCompare state,left,right
     i node.text="=":
       build state,value.code,"(eqt(%,%))",(left.code,right.code)
     e build state,value.code,"(!eqt(%,%))",(left.code,right.code)
@@ -1603,6 +1719,7 @@ fill state::compiler,code::[char],type::int,typeCode::[char],node::node 1000000:
     valueToC state,node,value
     convert state,value,type,first
     writeWith state,"*(%*)%=%;",(state.typeNames[type],code,first)
+    addSteps state,1
     done
   i node.kind="group":
     i state.types[type].kind=4:
@@ -1626,13 +1743,16 @@ fill state::compiler,code::[char],type::int,typeCode::[char],node::node 1000000:
   valueToC state,node,value
   i value.type=-1:
     writeWith state,"init(%,%);",(code,typeCode)
+    addClearing state,type
   ei value.type=-2:
     writeWith state,"seterr(%,%);",(code,typeCode)
+    addClearing state,type
   e isAlike state,value.type,type,yes
     i yes=false:
       failType state,"this is % but needs %",value.type,type
       done
     writeWith state,"copy(%,%,%,%);",(code,typeCode,value.code,value.typeCode)
+    addCopy state,value
 
 --| fails if count items can't go straight into an array
 checkFit state::compiler,type::int,count::int:
@@ -1675,6 +1795,7 @@ doSet state::compiler:
   i sometimes:
     cut state,state.words[0],2,state.words[0].len,text
     conditionToC state,text,condition
+    addSteps state,1
   s state.nextId=id+1
   i sometimes&isNew:
     writeNumbers state,"int g$=%;",(condition),(id)
@@ -1728,6 +1849,7 @@ makeVariable state::compiler,name::[char],written::[char],right::[char],sometime
   buildNumbers state,code,"v$_%",(name),(state.nextId)
   s state.nextId=state.nextId+1
   typeToC state,type,typeCode
+  addClearing state,type
   i type<4:
     s first=state.nulls[type]
     i right!="":
@@ -1746,7 +1868,7 @@ makeVariable state::compiler,name::[char],written::[char],right::[char],sometime
     i right!=""&sometimes:
       s state.tabs=state.tabs-1
       write state,"}"
-  addVariable state,(0,name,type,code,typeCode,false,false)
+  addVariable state,(0,name,type,code,typeCode,false,false,name,-1,0,0)
 
 --| writes C that changes something that's already there
 setPlace state::compiler,left::[char],right::[char]:
@@ -1762,6 +1884,7 @@ setPlace state::compiler,left::[char],right::[char]:
   i state.failed:
     done
   s type=to.type
+  addSteps state,1
   i type<4:
     i state.nodes[leftPlace].kind="name":
       findVariable state,left,variable
@@ -1789,13 +1912,16 @@ setPlace state::compiler,left::[char],right::[char]:
   s id=state.nextId,state.nextId=state.nextId+1
   i value.type=-1:
     writeNumbers state,"{char*q$=%; if(!SPECIAL(q$))init(q$,%);}",(to.code,to.typeCode),(id,id,id)
+    addClearing state,type
   ei value.type=-2:
     writeNumbers state,"{char*q$=%; if(!SPECIAL(q$))seterr(q$,%);}",(to.code,to.typeCode),(id,id,id)
+    addClearing state,type
   e isAlike state,value.type,type,yes
     i yes=false:
       failType state,"this is % but needs %",value.type,type
       done
     writeNumbers state,"{char*q$=%; copy(%,%,q$,%);}",(value.code,to.code,to.typeCode,value.typeCode),(id,id)
+    addCopy state,value
 
 --| writes C for one argument, and puts how to pass it in code
 --| wanted: its type. changes: the subroutine changes it. typeCode: C for its type, or empty
@@ -1885,6 +2011,8 @@ passArguments state::compiler,parts::[[char,1000]],types::[int],changes::[bool],
       done
     i changes[at]=changed:
       parse state,part,place
+      i state.isCounting:
+        noteGiven state,part,state.nodes[place],types[at],changed,state.gives[state.calls[state.at].first+at]
       passArgument state,state.nodes[place],types[at],changed,codes[at],typeCodes[at]
     s at=at+1
 
@@ -1918,9 +2046,17 @@ doCall state::compiler:
     failNumbers state,"% takes $ arguments, but this has $",(name),(types.len,parts.len)
   write state,"{"
   s state.tabs=state.tabs+1
+  i state.isCounting:
+    s state.calls[state.at]=(sub,state.gives.len)
+    foreach type in types:
+      s state.gives[state.gives.len]=null
   -- the ones that make new spots go last
   passArguments state,parts,types,changes,false,codes,typeCodes
   passArguments state,parts,types,changes,true,codes,typeCodes
+  i state.isCounting&sub<0:
+    addCommandSteps state,name,types
+  ei state.isCounting:
+    addSteps state,1
   i sub>=0:
     build state,call,"s_%(",(name)
     foreach code in codes:
@@ -2044,6 +2180,7 @@ startCounting state::compiler,name::[char],over::[char],dots::int,limit::[char],
   s first,last,most #[char,20000]
   s code #[char,300]
   s knownFirst,knownLast,yes #bool
+  s low,high #float
   cut state,over,0,dots,part
   countToC state,part,first,knownFirst
   cut state,over,dots+2,over.len,part
@@ -2061,9 +2198,12 @@ startCounting state::compiler,name::[char],over::[char],dots::int,limit::[char],
   buildNumbers state,code,"v$_%",(name),(state.nextId)
   s state.nextId=state.nextId+1
   writeNumbers state,"rI %=(rI)k$; (void)%;",(code,code),(id)
+  i state.isCounting&state.failed=false:
+    addSigns state
+    countTurns state,over,dots,limit,low,high
   -- if the loop changes its own number, there's no telling how big it gets
   isChanged state,name,yes
-  addVariable state,(0,name,0,code,"",false,knownFirst&knownLast&yes=false)
+  addVariable state,(0,name,0,code,"",false,knownFirst&knownLast&yes=false,name,-1,low,high)
 
 --| writes the start of a loop over an array
 startArray state::compiler,names::[[char,1000]],over::[char],isPair::bool,id::int:
@@ -2093,9 +2233,13 @@ startArray state::compiler,names::[[char,1000]],over::[char],isPair::bool,id::in
     reserve state,state.types[value.type].size,copy
     writeWith state,"settext(%,%,%);",(copy,value.typeCode,value.code)
     s value.code=copy
+    addCopy state,value
   writeNumbers state,"char*q$=%; rI n$=len_(q$);",(value.code),(id,id,id)
   i open>=0:
     startPart state,first,last,size,id
+  i state.isCounting:
+    addSigns state
+    countItems state,value,first,last,isPair
   i isPair:
     writeNumbers state,"for(int64_t k$=0;k$<n$/2;k$++){",(""),(id,id,id,id)
   e writeNumbers state,"for(int64_t k$=0;k$<n$;k$++){",(""),(id,id,id,id)
@@ -2122,7 +2266,7 @@ startPart state::compiler,first::[char],last::[char],size::[char],id::int:
 --| makes the variable for one item of an array in a loop. spot: C for the item's position
 addLoopName state::compiler,name::[char],array::value,size::[char],spot::[char],id::int:
   s itemType=state.types[array.type].itemType #int
-  s code,spotCode #[char,300]
+  s code,spotCode,path #[char,300]
   s typeCode #[char,1000]
   buildNumbers state,code,"v$_%",(name),(state.nextId)
   buildNumbers state,spotCode,spot,(""),(id,id)
@@ -2133,7 +2277,9 @@ addLoopName state::compiler,name::[char],array::value,size::[char],spot::[char],
   i state.types[itemType].sized:
     typeToC state,itemType,typeCode
   e build state,typeCode,"(%)->el",(array.typeCode)
-  addVariable state,(0,name,itemType,code,typeCode,true,false)
+  s path=array.path
+  concat path,"[]"
+  addVariable state,(0,name,itemType,code,typeCode,true,false,path,array.root,0,0)
 
 --| writes C for an if and every ei and e after it. next: set to the first line after them
 doIf state::compiler,line::line,end::int,inLoop::bool,next::int:
@@ -2145,6 +2291,8 @@ doIf state::compiler,line::line,end::int,inLoop::bool,next::int:
   i state.failed:
     done
   conditionToC state,state.words[1],condition
+  addSteps state,1
+  addSigns state
   writeWith state,"if(%){",(condition)
   s state.tabs=state.tabs+1
   doBlock state,line.place+1,line.end,inLoop
@@ -2169,6 +2317,8 @@ doElse state::compiler,end::int,inLoop::bool,next::int 1000000:
     fail state,"an else if is: ei condition:"
     done
   e conditionToC state,state.words[1],condition
+    addSteps state,1
+    addSigns state
     writeWith state,"}else if(%){",(condition)
   s next=state.lines[next].end
   s state.tabs=state.tabs+1
@@ -2202,6 +2352,8 @@ doPrint state::compiler:
     ei yes:
       writeWith state,"pr_t(%);",(value.code)
     e failType state,"p can't print %",value.type,0
+      done
+    addCopy state,value
 
 --| writes C for sXor a=b
 doSwap state::compiler:
@@ -2230,6 +2382,8 @@ doSwap state::compiler:
     typeToC state,left.type,left.typeCode
     typeToC state,right.type,right.typeCode
   writeNumbers state,"{char*a$=%; char*b$=%; swap(a$,%,b$,%);}",(left.code,right.code,left.typeCode,right.typeCode),(id,id,id,id)
+  addCopy state,left
+  addCopy state,right
 
 --| writes C for the lines from first up to end
 doBlock state::compiler,first::int,end::int,inLoop::bool 1000000:
@@ -2271,6 +2425,8 @@ doBlock state::compiler,first::int,end::int,inLoop::bool 1000000:
         write state,"goto end;"
         s state.usesDone=true
       e doCall state
+      i word!="i"&word!="foreach"&word!="foreachpair":
+        addSigns state
   s state.variableCount=oldCount,state.blockStart=oldStart,state.frame=oldFrame
 
 -- ---------- the whole program ----------
@@ -2297,7 +2453,9 @@ addSub state::compiler,sub::subroutine:
   s place #int
   s value #value
   s known #bool
-  s state.changed=null
+  s number=0 #int
+  s none #[int,1]
+  s state.changed=null,state.sub=sub.place
   noteSub state,sub
   openLine state,state.lines[sub.line]
   s state.out="",state.variableCount=0,state.blockStart=0,state.frame=0,state.frameMost=0,state.usesDone=false,state.tabs=1
@@ -2306,7 +2464,8 @@ addSub state::compiler,sub::subroutine:
     s typeCode=""
     i arg.type>3:
       build state,typeCode,"t_%",(arg.name)
-    addVariable state,(0,arg.name,arg.type,code,typeCode,true,false)
+    addVariable state,(0,arg.name,arg.type,code,typeCode,true,false,arg.name,number,0,0)
+    s number=number+1
   i sub.limit!="":
     parse state,sub.limit,place
     isKnown state,state.nodes[place],known
@@ -2314,6 +2473,10 @@ addSub state::compiler,sub::subroutine:
       failWith state,"the compiler can't know how big the limit % gets",(sub.limit)
     valueToC state,state.nodes[place],value
     convert state,value,0,limit
+    i state.isCounting:
+      addLimit state,state.nodes[place],state.tallies[sub.place].limit
+  ei state.isCounting:
+    addTerm state,state.tallies[sub.place].limit,1,none
   doBlock state,sub.line+1,state.lines[sub.line].end,false
   i state.failed:
     done
@@ -2429,6 +2592,926 @@ compile state::compiler:
     addText state,state.file," __attribute__((unused));\n"
   addText state,state.file,state.body
   addMain state,state.subs[main]
+
+-- ---------- what a program costs ----------
+
+--| adds steps to the line being worked on
+addSteps state::compiler,count::float:
+  s none #[int,1]
+  i state.isCounting:
+    addTerm state,state.costs[state.at],count,none
+
+--| adds a step for each sign and each [ ] on the line being worked on
+addSigns state::compiler:
+  s count=0 #float
+  i state.isCounting=false:
+    done
+  foreach node in state.nodes:
+    i node.kind="math"|node.kind="compare"|node.kind="logic"|node.kind="item":
+      s count=count+1
+    ei node.kind="minus"&state.nodes[node.left].kind!="number":
+      s count=count+1
+  addSteps state,count
+
+--| adds a step for each number in a value, for lines that copy or print it
+addCopy state::compiler,value::value:
+  i state.isCounting=false:
+    done
+  i value.type<0:
+    addSteps state,1
+  e addNumbers state,value.type,value.path,value.root,state.costs[state.at]
+
+--| adds a step for each letter two texts can have in common
+addCompare state::compiler,left::value,right::value:
+  s first,second #cost
+  s firstWorth,secondWorth #float
+  s firstZeros,secondZeros #int
+  i state.isCounting=false:
+    done
+  addNumbers state,left.type,left.path,left.root,first
+  addNumbers state,right.type,right.path,right.root,second
+  worthOf state,first,firstWorth,firstZeros
+  worthOf state,second,secondWorth,secondZeros
+  i firstZeros<secondZeros|firstZeros=secondZeros&firstWorth<=secondWorth:
+    addCost state,state.costs[state.at],first
+  e addCost state,state.costs[state.at],second
+
+--| adds a step for each spot that gets cleared when something is made. An array is one
+addClearing state::compiler,type::int 100000:
+  i state.isCounting=false:
+    done
+  i state.types[type].kind!=5:
+    addSteps state,1
+    done
+  foreach field in state.types[type].fields:
+    addClearing state,field.type
+
+--| are these the same amounts?
+isSame first::[int],second::[int],yes::bool:
+  s at=0 #int
+  s yes=first.len=second.len
+  foreach place in first:
+    s:place!=second[at] yes=false
+    s at=at+1
+
+--| keeps the digits of a number small enough for a float by moving zeros into power
+shrink count::float,power::int:
+  foreach turn in 0..3:
+    i count>=10.0^15:
+      s count=count/10.0^15,power=power+15
+    ei count<1&power>0:
+      s count=count*10.0^15,power=power-15
+
+--| adds second to first. The real numbers are first*10^power and second*10^secondPower
+addNumbersUp first::float,power::int,second::float,secondPower::int:
+  i secondPower>power:
+    s first=second+first*10.0^(power-secondPower),power=secondPower
+  e s first=first+second*10.0^(secondPower-power)
+  shrink first,power
+
+--| adds count*amounts to a cost
+addTerm state::compiler,to::cost,count::float,amounts::[int]:
+  addBigTerm state,to,count,0,amounts
+
+--| adds count*10^power*amounts to a cost
+addBigTerm state::compiler,to::cost,count::float,power::int,amounts::[int] 2:
+  s yes #bool
+  s number=count #float
+  s zeros=power #int
+  s none #[int,1]
+  i count=0:
+    done
+  shrink number,zeros
+  foreach term in to.terms:
+    isSame term.amounts,amounts,yes
+    i yes:
+      addNumbersUp term.count,term.power,number,zeros
+      done
+  i to.terms.len<to.terms.max-1|amounts.len=0:
+    s to.terms[to.terms.len]=(number,zeros,amounts)
+    done
+  -- no room, so use the biggest number it can be
+  worth state,count,power,amounts,number,zeros
+  addBigTerm state,to,number,zeros,none
+
+--| the biggest that count*10^power*amounts can be
+worth state::compiler,count::float,power::int,amounts::[int],number::float,zeros::int:
+  s number=count,zeros=power
+  foreach place in amounts:
+    s number=number*state.amounts[place].most
+    shrink number,zeros
+
+--| the biggest a cost can be
+worthOf state::compiler,from::cost,number::float,zeros::int:
+  s part #float
+  s partZeros #int
+  s number=0,zeros=0
+  foreach term in from.terms:
+    worth state,term.count,term.power,term.amounts,part,partZeros
+    addNumbersUp number,zeros,part,partZeros
+
+addCost state::compiler,to::cost,from::cost:
+  foreach term in from.terms:
+    addBigTerm state,to,term.count,term.power,term.amounts
+
+--| puts a new amount in a list, in order
+insertAmount list::[int],new::int:
+  s carry=new #int
+  foreach place in list:
+    i carry<place:
+      sXor carry=place
+  s list[list.len]=carry
+
+multiply state::compiler,left::cost,right::cost,result::cost:
+  s made #cost
+  s count #float
+  s power #int
+  s amounts #[int,6]
+  foreach first in left.terms:
+    foreach second in right.terms:
+      s count=first.count*second.count,power=first.power+second.power,amounts=first.amounts
+      foreach place in second.amounts:
+        i amounts.len<amounts.max:
+          insertAmount amounts,place
+        e shrink count,power
+          s count=count*state.amounts[place].most
+      addBigTerm state,made,count,power,amounts
+  s result=made
+
+--| makes to at least as big as from, for when only one of them runs
+keepBiggest state::compiler,to::cost,from::cost:
+  s yes,found #bool
+  foreach term in from.terms:
+    s found=false
+    foreach other in to.terms:
+      isSame term.amounts,other.amounts,yes
+      i yes:
+        s found=true
+        s:term.power>other.power|term.power=other.power&term.count>other.count other=term
+    i found=false:
+      addBigTerm state,to,term.count,term.power,term.amounts
+
+--| finds an amount in a subroutine, or adds it
+findAmount state::compiler,text::[char],root::int,most::float,sub::int,place::int:
+  s new #amount
+  s new=(state.amounts.len,text,sub,root,most,true,"")
+  i most=0:
+    s new.most=1000,new.isKnown=false
+  foreach amount in state.amounts:
+    i amount.sub=sub&amount.root=root&amount.most=new.most&amount.text=new.text:
+      s place=amount.place
+      done
+  s place=new.place
+  i place>=state.amounts.max:
+    fail state,"this program is too big to count"
+    done
+  s state.amounts[place]=new
+
+--| adds an amount from the current subroutine to a cost
+addAmount state::compiler,to::cost,text::[char],root::int,most::float:
+  s amounts #[int,1]
+  findAmount state,text,root,most,state.sub,amounts[0]
+  addTerm state,to,1,amounts
+
+--| how big an array like [int] can be, from the biggest one in the program that fits
+biggestLike state::compiler,type::int,path::[char],root::int,most::float:
+  s wanted=type,inside #int
+  s yes #bool
+  s size #float
+  s rest #[char,300]
+  s most=0
+  i root>=0:
+    -- for rows[] this looks for the biggest array of rows, and what fits in one row
+    s wanted=state.subs[state.sub].args[root].type
+    cut state,path,state.subs[state.sub].args[root].name.len,path.len,rest
+  foreach letter in rest:
+    s:letter='.' wanted=type,rest=""
+  foreach other in state.types:
+    i other.kind=4&other.most>0:
+      fitsArgument state,other.place,wanted,yes
+      s inside=other.place
+      foreach letter in rest:
+        s:letter='[' inside=state.types[inside].itemType
+      toFloat state.types[inside].most,size
+      s:yes&size>most most=size
+
+--| adds how many items are in an array. path: how it's written, or empty for text in quotes
+addLength state::compiler,type::int,path::[char],root::int,to::cost:
+  s most #float
+  s text #[char,300]
+  s none #[int,1]
+  toFloat state.types[type].most,most
+  i path="":
+    addTerm state,to,most,none
+    done
+  s text=path
+  concat text,".len"
+  i most=0:
+    biggestLike state,type,path,root,most
+  addAmount state,to,text,root,most
+
+--| adds how many numbers are in something, counting everything inside it
+addNumbers state::compiler,type::int,path::[char],root::int,to::cost 100000:
+  s inside #[char,300]
+  s length,each,all #cost
+  s none #[int,1]
+  i state.types[type].kind<4:
+    addTerm state,to,1,none
+  ei state.types[type].kind=4:
+    addLength state,type,path,root,length
+    s inside=path
+    concat inside,"[]"
+    addNumbers state,state.types[type].itemType,inside,root,each
+    multiply state,length,each,all
+    addCost state,to,all
+  e foreach field in state.types[type].fields:
+      s inside=path
+      concat inside,"."
+      concat inside,field.name
+      addNumbers state,field.type,inside,root,to
+
+--| the smallest and biggest a number can be, if isKnown says the compiler can know it
+findBounds state::compiler,node::node,low::float,high::float 100000:
+  s place #int
+  s otherLow,otherHigh,number #float
+  s all #[float,4]
+  i node.kind="number":
+    toFloat node.text#int,low
+    s high=low
+  ei node.kind="name":
+    findVariable state,node.text,place
+    s low=state.variables[place].low,high=state.variables[place].high
+  ei node.kind="group":
+    findBounds state,state.nodes[node.items[0]],low,high
+  ei node.kind="minus":
+    findBounds state,state.nodes[node.left],otherLow,otherHigh
+    s low=0-otherHigh,high=0-otherLow
+  e findBounds state,state.nodes[node.left],low,high
+    findBounds state,state.nodes[node.right],otherLow,otherHigh
+    i node.text="+":
+      s low=low+otherLow,high=high+otherHigh
+    ei node.text="-":
+      s low=low-otherHigh,high=high-otherLow
+    e s all=(low*otherLow,low*otherHigh,high*otherLow,high*otherHigh)
+      s low=all[0],high=all[0]
+      foreach number in all:
+        s:number<low low=number
+        s:number>high high=number
+    -- anything bigger is err when the program runs
+    s:low<0-2.0^31|low=err low=0-2.0^31
+    s:high>2.0^31|high=err high=2.0^31
+
+--| like findBounds, for an expression that isn't read yet. known is false if it could be anything
+readBounds state::compiler,text::[char],low::float,high::float,known::bool:
+  s place #int
+  s yes #bool
+  parse state,text,place
+  isKnown state,state.nodes[place],known
+  usesSize state,state.nodes[place],yes
+  s:yes known=false
+  i known:
+    findBounds state,state.nodes[place],low,high
+
+--| finds the most turns of a loop like foreach n in 0..10, and the smallest and biggest n
+countTurns state::compiler,over::[char],dots::int,limit::[char],low::float,high::float:
+  s first,last,text #[char,1000]
+  s most=-1,count,skip #float
+  s knownFirst,knownLast,yes #bool
+  s place,root=-1 #int
+  s value #value
+  s none #[int,1]
+  cut state,over,0,dots,first
+  cut state,over,dots+2,over.len,last
+  i limit!="":
+    readBounds state,limit,skip,most,yes
+    s:most<0 most=0
+  readBounds state,first,low,skip,knownFirst
+  readBounds state,last,skip,high,knownLast
+  i knownFirst&knownLast:
+    s count=high-low,high=high-1
+    s:count<0 count=0
+    s:most>=0&count>most count=most
+    addTerm state,state.turns[state.at],count,none
+    done
+  i knownFirst=false|low<0|most=0:
+    addTerm state,state.turns[state.at],most,none
+    done
+  parse state,last,place
+  s text=last
+  i state.nodes[place].kind="name"|state.nodes[place].kind="field"|state.nodes[place].kind="item":
+    placeToC state,state.nodes[place],false,value
+    s text=value.path,root=value.root
+  addAmount state,state.turns[state.at],text,root,most
+
+--| finds the most turns of a loop over an array. first and last: the part it goes through, or empty
+countItems state::compiler,array::value,first::[char],last::[char],isPair::bool:
+  s low,high,most,skip #float
+  s knownFirst=false,knownLast=false #bool
+  s none #[int,1]
+  i first!="":
+    readBounds state,first,low,skip,knownFirst
+    readBounds state,last,skip,high,knownLast
+  i knownFirst&knownLast:
+    toFloat state.types[array.type].most,most
+    s:low<0 low=0
+    s high=high-low
+    s:high<0 high=0
+    s:most>0&high>most high=most
+    addTerm state,state.turns[state.at],high,none
+  e addLength state,array.type,array.path,array.root,state.turns[state.at]
+  i isPair:
+    foreach term in state.turns[state.at].terms:
+      s term.count=term.count/2
+
+--| adds the most calls a subroutine can make, from the limit on its first line
+addLimit state::compiler,node::node,to::cost 100000:
+  s first,second,both #cost
+  s array #value
+  s number #float
+  s text #[char,300]
+  s none #[int,1]
+  i node.kind="number":
+    toFloat node.text#int,number
+    addTerm state,to,number,none
+  ei node.kind="group":
+    addLimit state,state.nodes[node.items[0]],to
+  ei node.kind="minus":
+    addLimit state,state.nodes[node.left],to
+  ei node.kind="field":
+    placeToC state,state.nodes[node.left],false,array
+    toFloat state.types[array.type].most,number
+    i node.text="len":
+      addLength state,array.type,array.path,array.root,to
+    ei number>0:
+      addTerm state,to,number,none
+    e s text=array.path
+      concat text,".max"
+      biggestLike state,array.type,array.path,array.root,number
+      addAmount state,to,text,array.root,number
+  ei node.text="*":
+    addLimit state,state.nodes[node.left],first
+    addLimit state,state.nodes[node.right],second
+    multiply state,first,second,both
+    addCost state,to,both
+  e addLimit state,state.nodes[node.left],to
+    -- taking away a size can't make it bigger
+    i node.text="+"|state.nodes[node.right].kind!="number"&state.nodes[node.right].kind!="field":
+      addLimit state,state.nodes[node.right],to
+
+--| notes what one argument of a call is, so sizes in the subroutine turn into sizes out here
+noteGiven state::compiler,part::[char],node::node,wanted::int,changed::bool,given::given:
+  s known,usesIt,isLength #bool
+  s low,high #float
+  s variable #int
+  s value #value
+  s given=(part,-1,-1,-1)
+  isKnown state,node,known
+  usesSize state,node,usesIt
+  isSize state,node,isLength
+  i known&usesIt=false:
+    findBounds state,node,low,high
+    s:high<0 high=0
+    s given.number=high
+  ei node.kind="text":
+    toFloat node.text.len,given.number
+  ei node.kind="group"&wanted>3:
+    toFloat node.items.len,given.number
+  ei isLength:
+    placeToC state,state.nodes[node.left],false,value
+    i node.text="max"&state.types[value.type].most>0:
+      toFloat state.types[value.type].most,given.number
+    e s given.text=value.path,given.root=value.root
+      concat given.text,"."
+      concat given.text,node.text
+  ei node.kind="name"|node.kind="field"|node.kind="item":
+    findVariable state,node.text,variable
+    i node.kind!="name"|variable>=0:
+      placeToC state,node,false,value
+      s given=(value.path,value.root,value.type,-1)
+  -- if it gets changed, what it starts as doesn't say how big it gets
+  s:changed&given.number>=0 given=("",-1,-1,-1)
+
+--| adds the steps of a built in command: one, and one for each letter or number it goes through
+addCommandSteps state::compiler,name::[char],types::[int]:
+  s at=0 #int
+  s given #given
+  addSteps state,1
+  foreach type in types:
+    s given=state.gives[state.calls[state.at].first+at],at=at+1
+    i type>3&(name!="concat"|at=2):
+      i given.number>=0:
+        addSteps state,given.number
+      ei given.type>=0:
+        addNumbers state,given.type,given.text,given.root,state.costs[state.at]
+
+-- ---------- adding up the cost ----------
+
+--| adds up everything in a block. runs: how many times it runs. total: what one run costs
+walkBlock state::compiler,sub::int,first::int,end::int,runs::cost,total::cost 1000000:
+  s next=first,callee #int
+  s word #[char,1000]
+  s own,inside,branch,part #cost
+  s none #[int,1]
+  s total=null
+  foreach line in state.lines[first..end]:
+    i line.place=next:
+      s next=line.end,own=state.costs[line.place],callee=state.calls[line.place].sub
+      i callee>=0:
+        costCall state,callee,line.place,sub,inside
+        moveCost state,inside,line.place,sub,part
+        addCost state,own,part
+      firstWord line,word
+      -- only one branch of an if runs, so only the biggest one counts
+      i word!="ei"&word!="e":
+        addCost state,total,branch
+        s branch=null
+      addCost state,total,own
+      i word="foreach"|word="foreachpair":
+        multiply state,runs,state.turns[line.place],part
+        walkBlock state,sub,line.place+1,line.end,part,inside
+        -- each turn is a step too
+        addTerm state,inside,1,none
+        multiply state,state.turns[line.place],inside,part
+        addCost state,total,part
+        addCost state,own,state.turns[line.place]
+      ei line.end>line.place+1:
+        walkBlock state,sub,line.place+1,line.end,runs,inside
+        keepBiggest state,branch,inside
+      i state.depth=1:
+        -- this is the subroutine being shown
+        s state.lineCosts[line.place]=own,state.lineRuns[line.place]=runs
+  addCost state,total,branch
+
+--| finds which subroutines can end up calling each other
+findCircles state::compiler,sub::int 5000:
+  s start=state.stackSize,callee #int
+  s state.tallies[sub].order=start,state.tallies[sub].low=start
+  s state.stack[start]=sub,state.stackSize=start+1
+  foreach line in state.lines[state.subs[sub].line+1..state.lines[state.subs[sub].line].end]:
+    s callee=state.calls[line.place].sub
+    i callee>=0:
+      i state.tallies[callee].order=null:
+        findCircles state,callee
+      -- one with a circle already can't get back here
+      s:state.tallies[callee].circle=null&state.tallies[callee].low<state.tallies[sub].low state.tallies[sub].low=state.tallies[callee].low
+  i state.tallies[sub].low=start:
+    foreach other in state.stack[start..state.stackSize]:
+      s state.tallies[other].circle=sub
+    s state.stackSize=start
+
+--| finds what a call costs, with everything it calls. at: the line with the call. caller: the subroutine it's in
+costCall state::compiler,sub::int,at::int,caller::int,total::cost 1000000:
+  s none #[int,1]
+  s total=null
+  i state.tallies[sub].circle!=state.tallies[caller].circle:
+    i state.tallies[sub].isFinished=false:
+      costSub state,sub
+    s:state.tallies[sub].isEstimate state.isEstimate=true
+    s total=state.tallies[sub].total
+  ei state.tallies[sub].step=2:
+    s total=state.tallies[sub].inside
+  ei state.tallies[sub].step=1&state.subs[sub].limit!="":
+    -- it's calling itself. Its limit already counts these calls
+    s:state.tallies[sub].depth<state.lowest state.lowest=state.tallies[sub].depth
+    noteMoves state,sub,at,caller
+  ei state.isRough&state.subs[sub].limit!="":
+    addBigTerm state,total,state.rough,state.roughPower,none
+  e goInto state,sub,total
+
+--| adds up a subroutine for costCall and costSub
+goInto state::compiler,sub::int,total::cost 1000000:
+  s outer=state.lowest,depth=state.depth,step=state.tallies[sub].step,oldDepth=state.tallies[sub].depth #int
+  s inside #cost
+  s total=null,state.walks=state.walks+1
+  i state.walks>3000&state.isRough=false:
+    -- costSub starts over
+    done
+  s state.tallies[sub].step=1,state.tallies[sub].depth=depth
+  s state.depth=depth+1,state.lowest=1000000
+  walkBlock state,sub,state.subs[sub].line+1,state.lines[state.subs[sub].line].end,state.tallies[sub].limit,inside
+  multiply state,state.tallies[sub].limit,inside,total
+  useMost state,sub,total
+  s state.depth=depth,state.tallies[sub].step=step,state.tallies[sub].depth=oldDepth
+  i state.lowest>=depth&step!=1:
+    s state.tallies[sub].step=2,state.tallies[sub].inside=total,state.lowest=outer
+  e s:outer<state.lowest state.lowest=outer
+
+--| forgets what's added up so far in a circle
+clearCircle state::compiler,circle::int:
+  foreach tally in state.tallies:
+    s:tally.circle=circle tally.step=0
+
+--| finds what one call to a subroutine costs from outside its circle
+costSub state::compiler,sub::int 1000000:
+  s outer=state.lowest,depth=state.depth,walks=state.walks #int
+  s wasRough=state.isRough,wasEstimate=state.isEstimate #bool
+  s total #cost
+  s state.isRough=false,state.isEstimate=false,state.walks=0,state.depth=0,state.lowest=1000000
+  clearCircle state,state.tallies[sub].circle
+  goInto state,sub,total
+  i state.walks>3000:
+    s state.isEstimate=true
+    findRough state,sub
+    goInto state,sub,total
+  clearCircle state,state.tallies[sub].circle
+  s state.tallies[sub].total=total,state.tallies[sub].isFinished=true,state.tallies[sub].isEstimate=state.isEstimate
+  s state.lowest=outer,state.depth=depth,state.walks=walks,state.isRough=wasRough,state.isEstimate=wasEstimate
+
+--| there are too many ways around this circle to try them all. Each other subroutine in it can multiply the cost
+--| by its limit times what one run of it costs, so all of those multiplied is more than any way around can cost
+findRough state::compiler,sub::int:
+  s circle=state.tallies[sub].circle,power=0,zeros #int
+  s most=1,number #float
+  s total #cost
+  s state.isRough=true
+  foreach other in state.subs:
+    i state.tallies[other.place].circle=circle:
+      foreach arg in other.args:
+        s arg.moves=true
+  foreach other in state.subs:
+    i state.tallies[other.place].circle=circle&other.place!=sub&other.limit!="":
+      clearCircle state,circle
+      s state.rough=1,state.roughPower=0,state.depth=1,state.lowest=1000000
+      goInto state,other.place,total
+      worthOf state,total,number,zeros
+      s:zeros=0&number<1 number=1
+      s most=most*number,power=power+zeros
+      shrink most,power
+  clearCircle state,circle
+  s state.rough=most,state.roughPower=power,state.depth=0,state.lowest=1000000
+
+--| notes which arguments change when a subroutine calls itself, like n in f n-1
+noteMoves state::compiler,sub::int,at::int,caller::int:
+  s place=0 #int
+  s given #given
+  foreach arg in state.subs[sub].args:
+    s given=state.gives[state.calls[at].first+place]
+    s:caller!=sub|given.root!=place|given.text!=arg.name arg.moves=true
+    s place=place+1
+
+--| uses the biggest number for sizes that are different in each call to a subroutine that calls itself
+useMost state::compiler,sub::int,from::cost:
+  s made #cost
+  s count #float
+  s power #int
+  s amounts #[int,6]
+  s root #int
+  foreach term in from.terms:
+    s count=term.count,power=term.power,amounts=null
+    foreach place in term.amounts:
+      s root=state.amounts[place].root
+      i root>=0&state.subs[sub].args[root].moves:
+        s count=count*state.amounts[place].most
+        shrink count,power
+      e s amounts[amounts.len]=place
+    addBigTerm state,made,count,power,amounts
+  s from=made
+
+--| turns the cost of a call into the sizes of the subroutine that calls it. at: the line with the call
+moveCost state::compiler,from::cost,at::int,sub::int,result::cost:
+  s count #float
+  s power #int
+  s amounts #[int,6]
+  s new #int
+  s result=null
+  foreach term in from.terms:
+    s count=term.count,power=term.power,amounts=null
+    foreach place in term.amounts:
+      moveAmount state,state.amounts[place],at,sub,count,new
+      shrink count,power
+      i new>=0:
+        insertAmount amounts,new
+    addBigTerm state,result,count,power,amounts
+
+--| the part of moveCost for one amount. new is -1 if it became a number and went into count
+moveAmount state::compiler,amount::amount,at::int,sub::int,count::float,new::int:
+  s given=state.gives[state.calls[at].first+amount.root] #given
+  s rest,text #[char,300]
+  s most=amount.most,size=0 #float
+  s type=given.type,spot=0 #int
+  s isPlain=true #bool
+  s new=-1
+  i amount.root<0|given.text=""&given.number<0:
+    s count=count*most
+    done
+  -- rest: what comes after the name of the argument, like .len
+  cut state,amount.text,state.subs[state.calls[at].sub].args[amount.root].name.len,amount.text.len,rest
+  i given.number>=0:
+    s:(rest=""|rest=".len"|rest=".max")&given.number<most most=given.number
+    s count=count*most
+    done
+  i type<0&rest!="":
+    s count=count*most
+    done
+  foreach letter in rest:
+    i letter='[':
+      s type=state.types[type].itemType
+    ei letter='.'&spot<rest.len-4:
+      s isPlain=false
+    s spot=spot+1
+  s spot=0
+  s:type>=0&isPlain&state.types[type].kind=4 spot=state.types[type].most
+  i spot>0:
+    toFloat spot,size
+    s:size<most most=size
+    i rest[rest.len-1]='x':
+      -- the .max of an array with a known size
+      s count=count*most
+      done
+  s text=given.text
+  concat text,rest
+  findAmount state,text,given.root,most,sub,new
+
+-- ---------- the page with the costs ----------
+
+--| adds text to the page, so signs like < show up as they are
+addShown state::compiler,text::[char]:
+  foreach letter in text:
+    i letter='<':
+      addText state,state.file,"&lt;"
+    ei letter='&':
+      addText state,state.file,"&amp;"
+    e s state.file[state.file.len]=letter
+
+--| adds a whole number with commas, like 1,250
+addCommas state::compiler,number::int 5:
+  s rest=number%1000 #int
+  i number<1000:
+    addNumber state.file,number
+    done
+  addCommas state,number/1000
+  addText state,state.file,","
+  s:rest<100 state.file[state.file.len]='0'
+  s:rest<10 state.file[state.file.len]='0'
+  addNumber state.file,rest
+
+--| adds a number, like 1,250 or 2.5 or 3.84 × 10^9
+addAbout state::compiler,number::float,zeros::int:
+  s small=number #float
+  s hundredths,power=zeros #int
+  i zeros=0&number>=100000&number<10000000:
+    -- a float has no digits left for .01 here
+    toInt number,hundredths
+    addCommas state,hundredths
+    done
+  i zeros>0|number>=10000000:
+    foreach turn in 0..40:
+      i small>=10:
+        s small=small/10,power=power+1
+  toInt small*100+0.5,hundredths
+  s:power>0&hundredths>=1000 hundredths=100,power=power+1
+  addCommas state,hundredths/100
+  i hundredths%100>0:
+    fillIn state,state.file,".$",(""),(hundredths%100/10)
+  i hundredths%10>0:
+    fillIn state,state.file,"$",(""),(hundredths%10)
+  i power>0:
+    fillIn state,state.file," × 10<sup>$</sup>",(""),(power)
+
+--| adds the most steps something takes. There are no half steps
+addMost state::compiler,number::float,zeros::int:
+  s whole #int
+  s steps=number #float
+  i zeros=0&number<10000000:
+    toInt number,whole
+    toFloat whole,steps
+  addAbout state,steps,zeros
+
+--| is every amount of small in big too, with something extra?
+isInside small::[int],big::[int],yes::bool:
+  s at=0 #int
+  foreach place in big:
+    s:at<small.len&small[at]=place at=at+1
+  s yes=at=small.len&small.len<big.len
+
+--| picks a letter for an amount, like n
+pickLetter state::compiler,amount::amount:
+  s letter #[char,60]
+  s taken #bool
+  i amount.letter!="":
+    done
+  -- something with a name of one letter keeps it
+  s:amount.text.len=1 letter=amount.text
+  foreach next in "?nmkjabcdfghpqrtuvwxyzABCDEFGHJKMNPQRSTUVWXYZ":
+    -- ? is for its own name, if that's one letter
+    s:next!='?' letter="",letter[0]=next
+    s taken=letter=""
+    foreach other in state.amounts:
+      s:other.sub=amount.sub&(other.letter=letter|other.text=letter&other.place!=amount.place) taken=true
+    i taken=false:
+      s amount.letter=letter
+      done
+  s amount.letter="n"
+  addNumber amount.letter,amount.place
+
+--| adds one part of a cost, like 5nm
+addPart state::compiler,term::term:
+  s last=-1,power=1 #int
+  i term.count!=1|term.power!=0|term.amounts.len=0:
+    addAbout state,term.count,term.power
+  foreach place in term.amounts:
+    i place=last:
+      s power=power+1
+    e i power>1:
+        fillIn state,state.file,"<sup>$</sup>",(""),(power)
+      pickLetter state,state.amounts[place]
+      addShown state,state.amounts[place].letter
+      s power=1,last=place
+  i power>1:
+    fillIn state,state.file,"<sup>$</sup>",(""),(power)
+
+--| adds a cost, like 5n + 12, with the biggest part first. onlyMain: leave out what hardly matters when things get
+--| big, unless it's still over 10 times more at the biggest size
+addFormula state::compiler,from::cost,onlyMain::bool:
+  s used #[bool,20]
+  s at,best,zeros,mostZeros #int
+  s part,most #float
+  s yes,isFirst=true #bool
+  foreach term in from.terms:
+    s used[used.len]=false
+    i onlyMain:
+      foreach other in from.terms:
+        isInside term.amounts,other.amounts,yes
+        i yes:
+          worth state,term.count,term.power,term.amounts,part,zeros
+          worth state,other.count,other.power,other.amounts,most,mostZeros
+          addNumbersUp most,mostZeros,most*9,mostZeros
+          s:zeros<mostZeros|zeros=mostZeros&part<=most used[used.len-1]=true
+  foreach turn in 0..20:
+    s at=0,best=-1
+    foreach term in from.terms:
+      worth state,term.count,term.power,term.amounts,part,zeros
+      i used[at]=false&(best<0|zeros>mostZeros|zeros=mostZeros&part>most):
+        s best=at,most=part,mostZeros=zeros
+      s at=at+1
+    i best>=0:
+      i isFirst=false:
+        addText state,state.file," + "
+      addPart state,from.terms[best]
+      s isFirst=false,used[best]=true
+  i isFirst:
+    addText state,state.file,"0"
+
+--| adds what each letter in a cost means
+addMeanings state::compiler,sub::int:
+  s isFirst=true #bool
+  foreach amount in state.amounts:
+    i amount.sub=sub&amount.letter!="":
+      i isFirst:
+        addText state,state.file,"<ul>\n"
+      s isFirst=false
+      addText state,state.file,"<li><b>"
+      addShown state,amount.letter
+      addText state,state.file,"</b>"
+      i amount.text!=amount.letter:
+        addText state,state.file," = <code>"
+        addShown state,amount.text
+        addText state,state.file,"</code>"
+      addText state,state.file," ≤ "
+      addAbout state,amount.most,0
+      i amount.isKnown=false:
+        addText state,state.file," (assumed, no bound found)"
+      addText state,state.file,"</li>\n"
+  i isFirst=false:
+    addText state,state.file,"</ul>\n"
+
+--| picks a letter for everything in a cost
+pickLetters state::compiler,from::cost:
+  foreach term in from.terms:
+    foreach place in term.amounts:
+      pickLetter state,state.amounts[place]
+
+--| how many percent a number is of another
+addPercent part::float,partZeros::int,whole::float,wholeZeros::int,percent::int:
+  toInt part/whole*10.0^(partZeros-wholeZeros)*100+0.5,percent
+  s:percent=null|percent=err percent=0
+
+--| adds a row for one line of code. before: "e " if it's the rest of an e line. whole and zeros: the most steps of the subroutine
+addLineRow state::compiler,line::line,depth::int,before::[char],sub::int,whole::float,zeros::int:
+  s all #cost
+  s steps #float
+  s percent,stepZeros #int
+  multiply state,state.lineCosts[line.place],state.lineRuns[line.place],all
+  worthOf state,all,steps,stepZeros
+  addPercent steps,stepZeros,whole,zeros,percent
+  fillIn state,state.file,"<tr style='--heat:$'><td>$</td><td><code style='padding-left:$ch'>",(""),(percent,line.number,depth*2)
+  addShown state,before
+  addShown state,line.text
+  addText state,state.file,"</code></td><td>"
+  addFormula state,state.lineCosts[line.place],false
+  addText state,state.file,"</td><td>"
+  addFormula state,state.lineRuns[line.place],false
+  addText state,state.file,"</td><td>"
+  addFormula state,all,false
+  fillIn state,state.file,"</td><td>$%</td></tr>\n",("%"),(percent)
+
+--| adds the part of the page about one subroutine
+addSubCost state::compiler,sub::subroutine:
+  s total=state.tallies[sub.place].total #cost
+  s most #float
+  s before #[char,1000]
+  s last=-1,depth,zeros #int
+  worthOf state,total,most,zeros
+  fillIn state,state.file,"<h2 id='%'>% <span>O(",(sub.name,sub.name),(0)
+  addFormula state,total,true
+  addText state,state.file,")</span></h2>\n<p>Max ops: <b>"
+  i state.tallies[sub.place].isEstimate:
+    addText state,state.file,"~"
+  addMost state,most,zeros
+  addText state,state.file,"</b>"
+  i total.terms.len>1|total.terms[0].amounts.len>0:
+    addText state,state.file," = "
+    addFormula state,total,false
+  addText state,state.file,"</p>\n"
+  i sub.limit!="":
+    addText state,state.file,"<p>Call limit: <code>"
+    addShown state,sub.limit
+    addText state,state.file,"</code> (included)</p>\n"
+  -- the letters get picked here, so they can go above the table
+  pickLetters state,total
+  foreach line in state.lines[sub.line+1..state.lines[sub.line].end]:
+    useMost state,sub.place,state.lineCosts[line.place]
+    useMost state,sub.place,state.lineRuns[line.place]
+    pickLetters state,state.lineCosts[line.place]
+    pickLetters state,state.lineRuns[line.place]
+  addMeanings state,sub.place
+  addText state,state.file,"<table><thead><tr><th>Line</th><th>Code</th><th>Ops</th><th>Runs</th><th>Total</th><th>%</th></tr></thead><tbody>\n"
+  fillIn state,state.file,"<tr><td>$</td><td><code>",(""),(state.lines[sub.line].number)
+  addShown state,state.lines[sub.line].text
+  addText state,state.file,"</code></td><td colspan='4'></td></tr>\n"
+  foreach line in state.lines[sub.line+1..state.lines[sub.line].end]:
+    i line.text="e:":
+      -- goes on the same row as what comes after it
+      s:line.number!=last before="",depth=line.depth
+      concat before,"e "
+    ei line.number=last&before!="":
+      addLineRow state,line,depth,before,sub.place,most,zeros
+    e addLineRow state,line,line.depth,"",sub.place,most,zeros
+    i line.text!="e:":
+      s before=""
+    s last=line.number
+  addText state,state.file,"</tbody></table>\n"
+
+--| makes the whole page, in state.file
+makePage state::compiler:
+  s most,worst=0 #float
+  s percent,zeros,worstZeros=0 #int
+  s state.file=""
+  addText state,state.file,"<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>Costs: "
+  addShown state,state.fileName
+  addText state,state.file,"</title>\n<style>\n:root{color-scheme:light dark;--line:#8884}\n"
+  addText state,state.file,"body{max-width:70rem;margin:0 auto;padding:1rem;font:16px/1.5 system-ui}\n"
+  addText state,state.file,"code{font-family:Consolas,Menlo,monospace;white-space:pre-wrap}td code{display:block;overflow-wrap:anywhere}a{color:light-dark(#0b5cad,#7db7ff)}\n"
+  addText state,state.file,"h2{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}h2 span{margin-left:.5rem;font-weight:normal}td a{color:inherit}.model td{text-align:left;white-space:normal}.model code{display:inline}.model td:first-child{white-space:nowrap}\n"
+  addText state,state.file,"table{border-collapse:collapse;width:100%}th,td{padding:.2rem .6rem;text-align:right;vertical-align:top}th:nth-child(2),td:nth-child(2){text-align:left;min-width:12rem}td:nth-child(n+3){max-width:16rem}td:last-child{white-space:nowrap}\n"
+  addText state,state.file,"thead{border-bottom:1px solid var(--line)}tbody tr{background:rgb(230 70 20/calc(var(--heat)*.6%))}\n"
+  addText state,state.file,"@media(max-width:800px){table{display:block;overflow:auto}}\n</style>\n</head>\n<body>\n<h1>Costs: "
+  addShown state,state.fileName
+  addText state,state.file,"</h1>\n<details><summary>Cost model</summary>\n<table class='model'><tbody>\n"
+  addText state,state.file,"<tr><td>1</td><td>arithmetic, comparison, logic, index, store, print, branch test, loop iteration, call, command</td></tr>\n"
+  addText state,state.file,"<tr><td>1 per element</td><td>array and text copy, print, compare</td></tr>\n"
+  addText state,state.file,"<tr><td>0</td><td>variable, field, <code>.len</code> and <code>.max</code> reads</td></tr>\n"
+  addText state,state.file,"<tr><td>max</td><td>branches of <code>i</code>/<code>ei</code>/<code>e</code></td></tr>\n"
+  addText state,state.file,"<tr><td>sum</td><td>callee cost, included in the calling line</td></tr>\n"
+  addText state,state.file,"<tr><td><code>[]</code></td><td>max over all elements</td></tr>\n"
+  addText state,state.file,"<tr><td>~</td><td>estimate, never below the true max (too many recursive call paths to count exactly)</td></tr>\n"
+  addText state,state.file,"<tr><td>excluded</td><td>blocking time (<code>wait</code>, <code>ask</code>, <code>draw</code>), null fill of skipped indexes</td></tr>\n"
+  addText state,state.file,"</tbody></table>\n</details>\n"
+  -- the subroutines are added up first, so the list at the top can show them all
+  s state.stackSize=0,state.walks=0,state.depth=0,state.lowest=1000000,state.isRough=false,state.isEstimate=false
+  foreach sub in state.subs:
+    s state.tallies[sub.place].isFinished=false
+  foreach sub in state.subs:
+    i state.tallies[sub.place].order=null:
+      findCircles state,sub.place
+  foreach sub in state.subs:
+    i state.tallies[sub.place].isFinished=false:
+      costSub state,sub.place
+    worthOf state,state.tallies[sub.place].total,most,zeros
+    s:zeros>worstZeros|zeros=worstZeros&most>worst worst=most,worstZeros=zeros
+  addText state,state.file,"<table><thead><tr><th></th><th>Subroutine</th><th>Cost</th><th>Max ops</th></tr></thead><tbody>\n"
+  foreach sub in state.subs:
+    worthOf state,state.tallies[sub.place].total,most,zeros
+    addPercent most,zeros,worst,worstZeros,percent
+    fillIn state,state.file,"<tr style='--heat:$'><td></td><td><a href='#%'>%</a></td><td>O(",(sub.name,sub.name),(percent)
+    addFormula state,state.tallies[sub.place].total,true
+    addText state,state.file,")</td><td>"
+    i state.tallies[sub.place].isEstimate:
+      addText state,state.file,"~"
+    addMost state,most,zeros
+    addText state,state.file,"</td></tr>\n"
+  addText state,state.file,"</tbody></table>\n"
+  foreach sub in state.subs:
+    addSubCost state,sub
+  addText state,state.file,"</body>\n</html>\n"
+
+--| counts what every line costs, and makes the page
+showCosts state::compiler:
+  s state.isCounting=true,state.body="",state.literals=""
+  foreach sub in state.subs:
+    addSub state,sub
+  i state.failed=false:
+    makePage state
 
 -- ---------- the C that every program starts with ----------
 
@@ -3051,7 +4134,7 @@ addLanguage state::compiler:
 --| fills in what the language starts with
 setUp state::compiler:
   s place #int
-  s state.failed=false,state.usesSplit=false,state.usesWindow=false,state.variableCount=0,state.blockStart=0,state.nextId=0,state.literalCount=0,state.tabs=0,state.frame=0
+  s state.failed=false,state.isCounting=false,state.usesSplit=false,state.usesWindow=false,state.variableCount=0,state.blockStart=0,state.nextId=0,state.literalCount=0,state.tabs=0,state.frame=0
   s state.typeNames=("rI","rF","rC","rB")
   s state.letters=("i","f","c","b")
   s state.nulls=("INULL","FNULL","CNULL","BNULL")
@@ -3064,8 +4147,8 @@ setUp state::compiler:
   plainType state,"[[int]]",place
   addLanguage state
 
---| works out the name of the C file: prog.halt becomes prog.c
-nameOutput state::compiler,name::[char]:
+--| works out the name of the file to make: prog.halt becomes prog.c if ending is .c
+nameOutput state::compiler,ending::[char],name::[char]:
   s size=state.fileName.len,at=0 #int
   foreach letter in state.fileName:
     i letter='.':
@@ -3076,15 +4159,15 @@ nameOutput state::compiler,name::[char]:
   s name=""
   foreach letter in state.fileName[0..size]:
     s name[name.len]=letter
-  addText state,name,".c"
+  addText state,name,ending
 
-main file::[char,300]:
+main file::[char,300],what::[char,10]:
   s state #compiler
   s ok #bool
-  s name #[char,310]
+  s name #[char,320]
   s state.fileName=file
-  i file="":
-    p "use: haltron prog.halt\n"
+  i file=""|what!=""&what!="cost":
+    p "use: haltron prog.halt\nor:  haltron prog.halt cost\n"
     done
   readFile state.fileName,state.source,ok
   i ok=false:
@@ -3102,7 +4185,14 @@ main file::[char,300]:
     done
   i state.usesSplit:
     p "note: split is allowed, but Haltron still stores those together\n"
-  nameOutput state,name
+  i what="cost":
+    showCosts state
+    i state.failed:
+      done
+    nameOutput state,".cost.html",name
+  e nameOutput state,".c",name
   writeFile name,state.file,ok
   i ok=false:
     p "can't write ",name,'\n'
+  ei what="cost":
+    p "made ",name,'\n'

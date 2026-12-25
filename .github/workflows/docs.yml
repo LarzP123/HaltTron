@@ -1,4 +1,4 @@
-# On every merge to main, Haltron compiles itself, makes the docs, and puts them on GitHub Pages.
+# On every merge to main, Haltron compiles itself, makes the docs and its own cost report, and puts them on GitHub Pages.
 name: Docs
 
 on:
@@ -30,6 +30,10 @@ jobs:
           mkdir docs
           ./docs.exe | Tee-Object log.txt
           if (-not (Select-String "^made" log.txt)) { exit 1 }
+      # cost report for the compiler
+      - run: |
+          ./haltron.exe haltron.halt cost
+          mv haltron.cost.html docs/cost.html
       - uses: actions/upload-pages-artifact@v5
         with:
           path: docs

@@ -437,7 +437,7 @@ makeHome site::site,lines::[[char,1000]]:
         s inCode=false,kind="empty"
       ei kind="code":
         add site,"<pre><code>"
-        s inCode=true,inColor=line="```"|line="```lua"
+        s inCode=true,inColor=line="```"|line="```elm"
         readLabels site,lines,at
       ei kind="heading":
         i line[1]='#':
