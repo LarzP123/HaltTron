@@ -18,8 +18,23 @@ line:
   number::int
   --| position of the first line after everything inside this one
   end::int
+  --| true if it comes from a switch
+  isMade::bool
   --| the most characters in one line
   text::[char,1000]
+
+--| a switch, cut into its parts
+switch:
+  --| the code around it
+  before::[char,1000]
+  after::[char,1000]
+  --| what it checks
+  subject::[char,1000]
+  cases::[[char,1000],250]
+  --| what it gives for each case
+  values::[[char,1000],250]
+  --| what it gives if no case is right, or empty
+  other::[char,1000]
 
 --| one part of a type
 field:
@@ -830,9 +845,14 @@ pointAt state::compiler,line::line:
 
 -- ---------- text ----------
 
+--| fails because an array is full. most: how many chars fit in it. Lines have up to 1000
+failFull state::compiler,most::int:
+  i most>1000 fail state,"the program is too long"
+  e fail state,"this line is too long"
+
 --| adds text to the end of to
 addText state::compiler,to::[char],text::[char]:
-  i to.len+text.len>to.max fail state,"the program is too long"
+  i to.len+text.len>to.max failFull state,to.max
     HALT
   concat to,text
 
@@ -853,7 +873,7 @@ addNumber to::[char],number::int 12:
 --| adds a pattern to the end of to. Each % becomes the next text, each $ the next number
 fillIn state::compiler,to::[char],pattern::[char],texts::[[char,20000]],numbers::[int]:
   s nextText=0,nextNumber=0 #int
-  i to.len+pattern.len+numbers.len*11>to.max fail state,"the program is too long"
+  i to.len+pattern.len+numbers.len*11>to.max failFull state,to.max
     HALT
   foreach letter in pattern:
     i letter='%' addText state,to,texts[nextText]
@@ -1027,12 +1047,12 @@ readLine state::compiler,text::[char]:
 putLine state::compiler,depth::int,text::[char]:
   i state.lines.len>=state.lines.max-1 fail state,"the program is too long"
     HALT
-  s state.lines[state.lines.len]=(state.lines.len,depth,state.lineNumber,0,text)
+  s state.lines[state.lines.len]=(state.lines.len,depth,state.lineNumber,0,false,text)
 
 --| adds a line. The code after an i, e i or e goes inside it, so it becomes two lines
-addLine state::compiler,depth::int,text::[char] 2000:
+addLine state::compiler,depth::int,text::[char] 10000000:
   s first,inside #[char,1000]
-  s start=0,at=-1 #int
+  s start=0,at=-1,made=state.lines.len #int
   s isWrong #bool
   s:text[0]='e'&text[1]=' ' start=2,at=1
   -- the condition ends at the first space
@@ -1042,13 +1062,260 @@ addLine state::compiler,depth::int,text::[char] 2000:
     i isWrong&start=0 fail state,"an if is: i condition command"
     e i isWrong fail state,"an else if is: e i condition command"
     i isWrong HALT
-    s at=at+start+2
-  i at>=0 cut state,text,0,at,first
-    concat first,":"
+    cut state,inside,0,at,first
+    spreadSwitch state,first
+    s inside=first,at=at+start+2
+    cut state,text,0,start+2,first
+    addText state,first,inside
+  e i at>=0 s first="e"
+  i state.failed HALT
+  i at>=0 addText state,first,":"
     cut state,text,at+1,text.len,inside
     putLine state,depth,first
     addLine state,depth+1,inside
-  e putLine state,depth,text
+    HALT
+  findSwitch state,text,at
+  i depth=0|at<0 putLine state,depth,text
+    HALT
+  addSwitch state,depth,text,at
+  foreach line in state.lines[made..state.lines.len]:
+    s line.isMade=true
+
+-- ---------- switches ----------
+
+--| finds a switch: an x with a space and a value after it. place: where the x is, or -1
+--| one that isn't in brackets goes on to the end, so that one counts before any in brackets
+findSwitch state::compiler,text::[char],place::int:
+  s at=0,next=0,depth=0 #int
+  s word #[char,1000]
+  s yes,isLoop #bool
+  cut state,text,0,7,word
+  s isLoop=word="foreach"|text[text.len-1]=':',place=-1
+  foreach letter in text:
+    i at=next startsSwitch text,at,yes
+      -- in foreach x in nums: and q x "text" it's a variable
+      s:depth=0&(isLoop|at=2&text[0]='q') yes=false
+      s:yes&(depth=0|place<0) place=at
+      i yes&depth=0 HALT
+      s:letter='('|letter='[' depth=depth+1
+      s:letter=')'|letter=']' depth=depth-1
+      skipGroup state,text,next,false
+      s next=next+1
+    s at=at+1
+
+--| does a switch start here? That's an x on its own, with a space and a value after it
+startsSwitch text::[char],at::int,yes::bool:
+  s after=text[at+2] #char
+  s yes=false
+  i at<1|text[at]!='x'|text[at+1]!=' ' HALT
+  isName text[at-1],yes
+  s yes=yes=false&text[at-1]!='.'
+  i yes isName after,yes
+    s yes=yes|after='"'|after='\''|after='('|after='-'&text[at+3]!=' '
+
+--| finds the space after what a switch checks, and where the switch ends. text: everything after its x
+--| inner: where another switch starts in one of its cases, or -1. That one goes on to the end, so there's no more after it
+findSwitchEnd state::compiler,text::[char],middle::int,inner::int,end::int:
+  s next=0 #int
+  s yes #bool
+  s middle=-1,inner=-1,end=0
+  foreach letter in text:
+    i end=next i letter=')'|letter=']'|letter=' '&middle>=0&inner<0 HALT
+      startsSwitch text,end,yes
+      s:yes&middle>=0&inner<0 inner=end
+      s:letter=' '&middle<0 middle=end
+      skipGroup state,text,next,true
+      s next=next+1
+    s end=end+1
+
+--| adds text to the end of to, in brackets if it has one of these signs
+addInBrackets state::compiler,to::[char],text::[char],signs::[char]:
+  s at=0,next=0 #int
+  s yes=false #bool
+  foreach letter in text:
+    i at=next foreach sign in signs:
+        s:letter=sign yes=true
+      skipGroup state,text,next,true
+      s next=next+1
+    s at=at+1
+  i yes addText state,to,"("
+  addText state,to,text
+  i yes addText state,to,")"
+
+--| cuts the switch at place into its parts
+readSwitch state::compiler,text::[char],place::int,switch::switch:
+  s rest,part,value #[char,1000]
+  s signs="&|=<>@+-*/%^" #[char,20]
+  s parts #[[char,1000],500]
+  s middle,inner,end,comma,extra,at=0 #int
+  s last=text[place-1] #char
+  s isWrong,isBare=false #bool
+  s switch=null
+  cut state,text,0,place,switch.before
+  cut state,text,place+2,text.len,rest
+  findSwitchEnd state,rest,middle,inner,end
+  cut state,rest,end,rest.len,switch.after
+  -- the signs that would mix with the code around it
+  s:last='=' signs="&|=<>@"
+  s:last=','|last='('|last='['|last=' ' signs=""
+  cut state,rest,0,middle,part
+  addInBrackets state,switch.subject,part,"&|=<>@"
+  cut state,rest,middle+1,end,part
+  -- a switch inside this one gets brackets, so its | and , don't count here
+  i inner>=0 cut state,rest,middle+1,inner,part
+    cut state,rest,inner,end,value
+    fillIn state,part,"(%)",(value),(0)
+    -- it only keeps them if they do something
+    s isBare=(rest[inner-1]=','|rest[inner-1]='|')&(last='='|signs="")
+  splitText state,part,'|',parts
+  s isWrong=middle<1
+  foreach one in parts:
+    s at=at+1
+    findSign state,one,",",comma
+    cut state,one,comma+1,one.len,value
+    findSign state,value,",",extra
+    s:value=""|comma=0|extra>=0|comma<0&(at<parts.len|at=1) isWrong=true
+    i isBare&at=parts.len cut state,rest,inner,end,value
+      s signs=""
+    i comma<0 addInBrackets state,switch.other,value,signs
+    e cut state,one,0,comma,part
+      addInBrackets state,switch.cases[at-1],part,"&|=<>@"
+      addInBrackets state,switch.values[at-1],value,signs
+  i isWrong fail state,"a switch is: x value case,result|case,result|else"
+
+--| puts what a switch gives in the code around it
+fillSwitch state::compiler,switch::switch,value::[char],to::[char]:
+  addText state,to,switch.before
+  addText state,to,value
+  addText state,to,switch.after
+
+--| takes the switches out of a condition: (x n 1,a|b)=c becomes n=1&(a=c)|n!=1&(b=c)
+spreadSwitch state::compiler,text::[char] 1000:
+  s place,at=0 #int
+  s switch #switch
+  s new #[char,1000]
+  findSwitch state,text,place
+  i place<0|state.failed HALT
+  readSwitch state,text,place,switch
+  foreach case in switch.cases:
+    fillIn state,new,"(%=%&(",(switch.subject,case),(0)
+    fillSwitch state,switch,switch.values[at],new
+    fillIn state,new,")|%!=%&",(switch.subject,case),(0)
+    s at=at+1
+  addText state,new,"("
+  s:switch.other="" switch.other="null"
+  fillSwitch state,switch,switch.other,new
+  foreach case in switch.cases:
+    addText state,new,")"
+  addText state,new,")"
+  s text=new
+  spreadSwitch state,text
+
+--| finds the part of a line between commas that place is in
+findPart state::compiler,text::[char],place::int,start::int,end::int:
+  s next=start #int
+  s end=start
+  foreach letter in text[start..text.len]:
+    i end=next i letter=','&end>place HALT
+      s:letter=',' start=end+1
+      skipGroup state,text,next,true
+      s next=next+1
+    s end=end+1
+
+--| makes the lines for a line with a switch at place: an i, e i or e for each thing it can give
+addSwitch state::compiler,depth::int,text::[char],place::int 10000000:
+  s line=text,word,args,rest,type,new #[char,1000]
+  s space,start,end,at=0 #int
+  s switch #switch
+  findSign state,text," ",space
+  cut state,text,0,space,word
+  i word="foreach"|word="foreachpair" fail state,"a loop can't have a switch in it. Save it first, like: s most=x n 1,5|7 #int"
+  i word[0]='s'&word[1]=':' addSometimes state,depth,text,space
+    HALT
+  i word="s" findSign state,text," #",start
+    i start>=0 cut state,text,start,text.len,type
+      cut state,text,0,start,line
+  readSwitch state,line,place,switch
+  i state.failed HALT
+  -- s and w do each thing on its own, so only the one with the switch goes in the ifs
+  i word="s"|word="w" s start=space+1
+    cut state,line,0,place,args
+    addText state,args,"0"
+    addText state,args,switch.after
+    findPart state,args,place,start,end
+    i start>space+1 cut state,line,0,start-1,new
+      addText state,new,type
+      addLine state,depth,new
+    s new=word
+    addText state,new," "
+    s switch.before=new
+    cut state,line,start,place,new
+    addText state,switch.before,new
+    cut state,args,place+1,end,switch.after
+    cut state,args,end+1,args.len,rest
+  i type!="" s new=""
+    s:switch.other="" switch.other="null"
+    fillSwitch state,switch,switch.other,new
+    addText state,new,type
+    addLine state,depth,new
+  foreach case in switch.cases:
+    s new=""
+    s:at>0 new="e "
+    fillIn state,new,"i %=% ",(switch.subject,case),(0)
+    fillSwitch state,switch,switch.values[at],new
+    addLine state,depth,new
+    s at=at+1
+  -- without an else, concat has nothing to add
+  i type=""&(switch.other!=""|word!="concat") s new="e "
+    s:switch.other="" switch.other="null"
+    fillSwitch state,switch,switch.other,new
+    addLine state,depth,new
+  i rest!="" s new=word
+    addText state,new," "
+    addText state,new,rest
+    addText state,new,type
+    addLine state,depth,new
+
+--| puts a 0 where each switch is, so only the code around them is left
+dropSwitches state::compiler,text::[char] 1000:
+  s place #int
+  s switch #switch
+  findSwitch state,text,place
+  i place<0|state.failed HALT
+  readSwitch state,text,place,switch
+  s text=""
+  fillSwitch state,switch,"0",text
+  dropSwitches state,text
+
+--| makes the lines for an s:condition with a switch in it
+addSometimes state::compiler,depth::int,text::[char],space::int 10000000:
+  s condition,args,part,new #[char,1000]
+  s type,at #int
+  s parts #[[char,1000],500]
+  cut state,text,2,space,condition
+  cut state,text,space+1,text.len,args
+  findSign state,args," #",type
+  -- new names have to be made outside of the if
+  i type>=0 cut state,args,0,type,part
+    dropSwitches state,part
+    splitText state,part,',',parts
+    s new="s "
+    foreach name in parts:
+      findSign state,name,"=",at
+      s:at<0 at=name.len
+      cut state,name,0,at,part
+      s:new.len>2 new[new.len]=','
+      addText state,new,part
+    cut state,args,type,args.len,part
+    addText state,new,part
+    addLine state,depth,new
+    cut state,args,0,type,part
+    s args=part
+  s new="i "
+  addText state,new,condition
+  addText state,new," s "
+  addText state,new,args
+  addLine state,depth,new
 
 --| finds the first line after the ones inside this line
 findBlockEnd state::compiler,line::line,end::int:
@@ -1072,6 +1339,9 @@ checkLine state::compiler,line::line:
   i hasColon=false&end>line.place+1 i line.depth=0|state.words[0]="foreach"|state.words[0]="foreachpair" fail state,"this has lines inside it, so it needs a : at the end"
     e pointAt state,state.lines[line.place+1]
       fail state,"this is indented too far"
+  i line.isMade foreach inside in state.lines[line.place+1..end]:
+      i inside.isMade=false pointAt state,inside
+        fail state,"this is indented too far"
   foreach word in state.words:
     i word="" fail state,"there is an extra space here"
 
@@ -4205,6 +4475,7 @@ fill state::compiler,to::value,node::node 1000000:
     i type=1 codeBoth state,"movss [%+$],xmm0",(base),(to.offset)
     e codeBoth state,"mov [%+$],eax",(base),(to.offset)
     HALT
+  openBrackets state,node,type
   i node.kind="group" i state.types[type].kind=4 checkFit state,type,node.items.len
     e i node.items.len>state.types[type].fields.len failBoth state,"this has $ things but % only has $ fields",(state.types[type].text),(node.items.len,state.types[type].fields.len)
     e i node.items.len<state.types[type].fields.len s spot=to
@@ -4258,6 +4529,22 @@ copyPlace state::compiler,to::value,from::value:
 checkFit state::compiler,type::int,count::int:
   i state.types[type].most>0&count>state.types[type].most failBoth state,"this has $ items but the array only fits $",(""),(count,state.types[type].most)
   i state.types[state.types[type].itemType].sized=false&state.types[state.types[type].itemType].kind!=6 fail state,"make a variable for this first, so its size is known"
+
+--| takes the brackets off of something that's already all of what type needs, so ("ab") is "ab" and not a list with one thing
+openBrackets state::compiler,node::node,type::int 1000:
+  s other #node
+  s found #int
+  s yes,isShort=false #bool
+  i type<4|node.kind!="group"|node.items.len!=1|state.failed HALT
+  s other=state.nodes[node.items[0]]
+  itemType state,other,found
+  -- isShort: every item is one number, char or bool, so a list can't be one of them
+  s:state.types[type].kind=4 isShort=state.types[type].itemType<4
+  s yes=isShort&(other.kind="text"|other.kind="group")
+  i yes=false&found>3 fitsArgument state,found,type,yes
+  i yes=false HALT
+  s node=other
+  openBrackets state,node,type
 
 --| a type like [char] with no size gets its size from what it's filled with
 fitType state::compiler,type::int,node::node:
@@ -4380,7 +4667,8 @@ makeVariable state::compiler,name::[char],written::[char],right::[char],flag::[c
   checkWord state,name
   foreach known in state.variables[state.blockStart..state.variableCount]:
     i known.name=name failWith state,"% was already made in this block",(name)
-  i right!="" fitType state,type,state.nodes[place]
+  i right!="" openBrackets state,state.nodes[place],type
+    fitType state,type,state.nodes[place]
   i state.types[type].sized=false fail state,"this array needs a size, like #[int,100]"
   i state.failed HALT
   addClearing state,type
@@ -4547,6 +4835,7 @@ setWhole state::compiler,left::node,right::node,to::value:
   s how="clear" #[char,20]
   s skip #int
   s yes #bool
+  openBrackets state,right,to.type
   -- the right side may read what we're changing, so build it somewhere else first
   i right.kind="group" i state.types[to.type].kind=4 checkFit state,to.type,right.items.len
       typeWithRoom state,to.type,right.items.len,to.type
@@ -4671,6 +4960,7 @@ findArgument state::compiler,node::node,wanted::int,changes::bool,value::value:
   s variable,type=wanted #int
   s yes #bool
   s spot #value
+  i changes=false openBrackets state,node,wanted
   isPlace state,node,variable,yes
   i node.kind="group"|node.kind="text"&changes fitType state,type,node
     i state.types[type].sized=false fail state,"make a variable for this first, so its size is known"
@@ -4902,6 +5192,7 @@ doCall state::compiler:
   s types #[int,50]
   s changes #[bool,50]
   s passing #passing
+  s yes #bool
   findSub state,name,sub
   i sub<0 findCommand state,name,command
   i sub<0&command<0 noCommand state,name
@@ -4910,6 +5201,9 @@ doCall state::compiler:
     HALT
   i state.words.len>1 splitText state,state.words[1],',',parts
   i state.words.len>2 fail state,"there are too many parts here. Is there a space that shouldn't be there?"
+  i name="concat"&parts.len=2&state.failed=false isLetter state,parts[1],yes
+    i yes addLetter state,parts[0],parts[1]
+      HALT
   i sub>=0 foreach arg in state.subs[sub].args:
       s types[types.len]=arg.type,changes[changes.len]=arg.changes
   e s types=state.commands[command].types,changes=state.commands[command].changes
@@ -4936,11 +5230,45 @@ doCall state::compiler:
   i state.isCounting&sub<0 addCommandSteps state,name,types
   e i state.isCounting addSteps state,1
   i sub>=0 callSub state,"call @$",sub
-  e s:name!="concat"&name!="toInt"&name!="toFloat" state.subs[state.sub].isBusy=true
+  e s:name!="concat"&name!="clobber"&name!="startsWith"&name!="find"&name!="toInt"&name!="toFloat" state.subs[state.sub].isBusy=true
     codeWith state,"call %Command",(name)
   i sub>=0&state.failed=false storeResults state,state.subs[sub],parts,passing
   fixPlaces state,state.held.places
   s state.frame=oldFrame,state.spots=oldSpots,state.held.places=null
+
+--| sets yes to true if this is one char, or null
+isLetter state::compiler,text::[char],yes::bool:
+  s place #int
+  s wasCounting=state.isCounting #bool
+  s node #node
+  s value #value
+  s yes=false
+  parse state,text,place
+  s node=state.nodes[place]
+  -- (letter) counts too
+  s:node.kind="group"&node.items.len=1 node=state.nodes[node.items[0]]
+  i state.failed|node.kind="text"|node.kind="group" HALT
+  s state.isCounting=false
+  quietValue state,node,value
+  s state.isCounting=wasCounting,yes=value.type=2|node.kind="name"&node.text="null"
+
+--| concat to,letter with one char: sets the spot after the last one, if there is one
+addLetter state::compiler,to::[char],letter::[char]:
+  s place #int
+  s yes,wasCounting=state.isCounting #bool
+  s value #value
+  parse state,to,place
+  s state.isCounting=false
+  quietValue state,state.nodes[place],value
+  s state.isCounting=wasCounting
+  isText state,value.type,yes
+  i yes=false failType state,"this is % but needs %",value.type,4
+  s state.words=("s:","")
+  build state,state.words[0],"s:%.len<%.max&",(to,to)
+  addInBrackets state,state.words[0],letter,"&|=<>@"
+  concat state.words[0],"!=null"
+  build state,state.words[1],"%[%.len]=%",(to,to,letter)
+  i state.failed=false doSet state
 
 --| finds the [ and the .. of a part of an array, like nums[2..5], or -1 for both
 findSlice state::compiler,text::[char],open::int,dots::int:
@@ -6124,7 +6452,7 @@ doIf state::compiler,line::line,end::int,next::int:
   s next=line.end
   noteElse state,condition,oldFacts
   s place=state.factCount
-  doElse state,end,next,skip,after
+  doElse state,line.isMade,end,next,skip,after
   putLabel state,after
   -- if the block ends with HALT, everything after it only runs when the condition isn't true
   firstWord state.lines[line.end-1],word
@@ -6138,14 +6466,14 @@ noteElse state::compiler,condition::[char],oldFacts::int:
   parse state,condition,place
   noteCondition state,state.nodes[place],false
 
---| the e i or e at next, if there is one, and every one after it. skip: where the condition before it goes if it isn't true
-doElse state::compiler,end::int,next::int,skip::int,after::int 1000000:
+--| the e i or e at next, if there is one, and every one after it. isMade: the i comes from a switch. skip: where the condition before it goes if it isn't true
+doElse state::compiler,isMade::bool,end::int,next::int,skip::int,after::int 1000000:
   s first=next+1,skipThis,oldSpots=state.spots,oldFacts=state.factCount #int
   s condition #[char,1000]
   s isElse,isMore=false #bool
   i state.failed HALT
   i next<end openLine state,state.lines[next]
-    s isMore=state.words[0]="e",isElse=isMore&state.words.len=1
+    s isMore=state.words[0]="e"&state.lines[next].isMade=isMade,isElse=isMore&state.words.len=1
   i isMore=false putLabel state,skip
     HALT
   codeNumbers state,"jmp @$; @$:",(after,skip)
@@ -6158,7 +6486,7 @@ doElse state::compiler,end::int,next::int,skip::int,after::int 1000000:
   s next=state.lines[next].end
   doBlock state,first,next
   i isElse=false noteElse state,condition,oldFacts
-    doElse state,end,next,skipThis,after
+    doElse state,isMade,end,next,skipThis,after
 
 --| writes each thing after w
 doPrint state::compiler:
@@ -7193,6 +7521,7 @@ noteGiven state::compiler,part::[char],node::node,wanted::int,changed::bool,give
   s variable #int
   s value #value
   s given=(part,-1,-1,-1)
+  openBrackets state,node,wanted
   isKnown state,node,known
   usesSize state,node,usesIt
   isSize state,node,isLength
@@ -7214,13 +7543,22 @@ noteGiven state::compiler,part::[char],node::node,wanted::int,changed::bool,give
 
 --| adds the steps of a built in command: one, and one for each letter or number it goes through
 addCommandSteps state::compiler,name::[char],types::[int]:
-  s at=0 #int
+  s at=0,only=0 #int
   s given #given
+  s part,all #cost
+  -- the most these can do depends on just one of their arrays
+  s:name="concat"|name="startsWith" only=2
+  s:name="clobber" only=4
   addSteps state,1
+  addCount state,all,1
   foreach type in types:
-    s given=state.gives[state.calls[state.at].first+at],at=at+1
-    i type>3&(name!="concat"|at=2) i given.number>=0 addSteps state,given.number
-      e i given.type>=0 addNumbers state,given.type,given.text,given.root,state.costs[state.at]
+    s given=state.gives[state.calls[state.at].first+at],at=at+1,part=null
+    i type>3&(only=0|at=only) i given.number>=0 addCount state,part,given.number
+      i given.number<0&given.type>=0 addNumbers state,given.type,given.text,given.root,part
+      addCost state,state.costs[state.at],part
+      -- find may have to look at every letter it wants in every place
+      i name="find" multiply state,all,part,all
+  i name="find" addCost state,state.costs[state.at],all
 
 -- ---------- adding up the cost ----------
 
@@ -7413,15 +7751,11 @@ moveAmount state::compiler,amount::amount,at::int,sub::int,count::float,new::int
 
 -- ---------- the page with the costs ----------
 
---| adds text to the page
-add state::compiler,text::[char]:
-  addText state,state.file,text
-
 --| adds text to the page, so signs like < show up as they are
 addShown state::compiler,text::[char]:
   foreach letter in text:
-    i letter='<' add state,"&lt;"
-    e i letter='&' add state,"&amp;"
+    i letter='<' concat state.file,"&lt;"
+    e i letter='&' concat state.file,"&amp;"
     e s state.file[state.file.len]=letter
 
 --| adds a whole number with commas, like 1,250
@@ -7430,7 +7764,7 @@ addCommas state::compiler,number::int 5:
   i number<1000 addNumber state.file,number
     HALT
   addCommas state,number/1000
-  add state,","
+  concat state.file,","
   s:rest<100 state.file[state.file.len]='0'
   s:rest<10 state.file[state.file.len]='0'
   addNumber state.file,rest
@@ -7522,28 +7856,28 @@ addFormula state::compiler,from::cost,onlyMain::bool:
       worth state,term.count,term.power,term.amounts,part,zeros
       i used[at]=false&(best<0|zeros>mostZeros|zeros=mostZeros&part>most) s best=at,most=part,mostZeros=zeros
       s at=at+1
-    i best>=0 i isFirst=false add state," + "
+    i best>=0 i isFirst=false concat state.file," + "
       addPart state,from.terms[best]
       s isFirst=false,used[best]=true
-  i isFirst add state,"0"
+  i isFirst concat state.file,"0"
 
 --| adds what each letter in a cost means
 addMeanings state::compiler,sub::int:
   s isFirst=true #bool
   foreach amount in state.amounts:
-    i amount.sub=sub&amount.letter!="" i isFirst add state,"<ul>\n"
+    i amount.sub=sub&amount.letter!="" i isFirst concat state.file,"<ul>\n"
       s isFirst=false
-      add state,"<li><b>"
+      concat state.file,"<li><b>"
       addShown state,amount.letter
-      add state,"</b>"
-      i amount.text!=amount.letter add state," = <code>"
+      concat state.file,"</b>"
+      i amount.text!=amount.letter concat state.file," = <code>"
         addShown state,amount.text
-        add state,"</code>"
-      add state," ≤ "
+        concat state.file,"</code>"
+      concat state.file," ≤ "
       addAbout state,amount.most,0
-      i amount.isKnown=false add state," (assumed, no bound found)"
-      add state,"</li>\n"
-  i isFirst=false add state,"</ul>\n"
+      i amount.isKnown=false concat state.file," (assumed, no bound found)"
+      concat state.file,"</li>\n"
+  i isFirst=false concat state.file,"</ul>\n"
 
 --| picks a letter for everything in a cost
 pickLetters state::compiler,from::cost:
@@ -7556,44 +7890,58 @@ addPercent part::float,partZeros::int,whole::float,wholeZeros::int,percent::int:
   toInt part/whole*10.0^(partZeros-wholeZeros)*100+0.5,percent
   s:percent=null|percent=err percent=0
 
---| adds a row for one line of code. before: the ifs and elses it comes after. whole and zeros: the most steps of the subroutine
-addLineRow state::compiler,line::line,depth::int,before::[char],whole::float,zeros::int:
+--| adds a row for one line of code. steps: what one run costs. text: how it's written. whole and zeros: the most steps of the subroutine
+addLineRow state::compiler,line::line,steps::cost,text::[char],whole::float,zeros::int:
   s all #cost
-  s steps #float
-  s percent,stepZeros #int
-  multiply state,state.lineCosts[line.place],state.lineRuns[line.place],all
-  worthOf state,all,steps,stepZeros
-  addPercent steps,stepZeros,whole,zeros,percent
-  fillIn state,state.file,"<tr style='--heat:$'><td>$</td><td><code style='padding-left:$ch'>",(""),(percent,line.number,depth*2)
-  addShown state,before
-  addShown state,line.text
-  add state,"</code></td><td>"
-  addFormula state,state.lineCosts[line.place],false
-  add state,"</td><td>"
+  s most #float
+  s percent,mostZeros #int
+  multiply state,steps,state.lineRuns[line.place],all
+  worthOf state,all,most,mostZeros
+  addPercent most,mostZeros,whole,zeros,percent
+  fillIn state,state.file,"<tr style='--heat:$'><td>$</td><td><code style='padding-left:$ch'>",(""),(percent,line.number,line.depth*2)
+  addShown state,text
+  concat state.file,"</code></td><td>"
+  addFormula state,steps,false
+  concat state.file,"</td><td>"
   addFormula state,state.lineRuns[line.place],false
-  add state,"</td><td>"
+  concat state.file,"</td><td>"
   addFormula state,all,false
   fillIn state,state.file,"</td><td>$%</td></tr>\n",("%"),(percent)
 
+--| gets a line as it's written, without its indent and comment. starts: where each line of the file starts
+writtenLine state::compiler,starts::[int],number::int,text::[char]:
+  s whole #[char,5000]
+  s start,end,size=0 #int
+  s before #char
+  cut state,state.source,starts[number],starts[number+1]-1,whole
+  countSpaces whole,start
+  findComment state,whole,end
+  s text=""
+  foreach letter in whole[start..end]:
+    s text[text.len]=letter
+    s:letter!=' '&letter!='\t' size=text.len
+  cut state,whole,start,start+size,text
+
 --| adds the part of the page about one subroutine
-addSubCost state::compiler,sub::subroutine:
+addSubCost state::compiler,sub::subroutine,starts::[int]:
   s total=state.tallies[sub.place].total #cost
   s most #float
-  s before,part #[char,1000]
-  s depth,zeros #int
+  s text #[char,1000]
+  s first,made=-1,zeros #int
+  s row,part #cost
   worthOf state,total,most,zeros
   fillIn state,state.file,"<h2 id='%'>% <span>O(",(sub.name,sub.name),(0)
   addFormula state,total,true
-  add state,")</span></h2>\n<p>Max ops: <b>"
-  i state.tallies[sub.place].isEstimate add state,"~"
+  concat state.file,")</span></h2>\n<p>Max ops: <b>"
+  i state.tallies[sub.place].isEstimate concat state.file,"~"
   addMost state,most,zeros
-  add state,"</b>"
-  i total.terms.len>1|total.terms[0].amounts.len>0 add state," = "
+  concat state.file,"</b>"
+  i total.terms.len>1|total.terms[0].amounts.len>0 concat state.file," = "
     addFormula state,total,false
-  add state,"</p>\n"
-  i sub.limit!="" add state,"<p>Call limit: <code>"
+  concat state.file,"</p>\n"
+  i sub.limit!="" concat state.file,"<p>Call limit: <code>"
     addShown state,sub.limit
-    add state,"</code> (included)</p>\n"
+    concat state.file,"</code> (included)</p>\n"
   -- the letters get picked here, so they can go above the table
   pickLetters state,total
   foreach line in state.lines[sub.line+1..state.lines[sub.line].end]:
@@ -7602,46 +7950,47 @@ addSubCost state::compiler,sub::subroutine:
     pickLetters state,state.lineCosts[line.place]
     pickLetters state,state.lineRuns[line.place]
   addMeanings state,sub.place
-  add state,"<table><thead><tr><th>Line</th><th>Code</th><th>Ops</th><th>Runs</th><th>Total</th><th>%</th></tr></thead><tbody>\n"
+  concat state.file,"<table><thead><tr><th>Line</th><th>Code</th><th>Ops</th><th>Runs</th><th>Total</th><th>%</th></tr></thead><tbody>\n"
   fillIn state,state.file,"<tr><td>$</td><td><code>",(""),(state.lines[sub.line].number)
   addShown state,state.lines[sub.line].text
-  add state,"</code></td><td colspan='4'></td></tr>\n"
+  concat state.file,"</code></td><td colspan='4'></td></tr>\n"
   foreach line in state.lines[sub.line+1..state.lines[sub.line].end]:
-    s:before="" depth=line.depth
-    -- goes on the same row as the code after it
-    i line.number=state.lines[line.place+1].number cut state,line.text,0,line.text.len-1,part
-      concat before,part
-      concat before," "
-      addCost state,state.lineCosts[line.place+1],state.lineCosts[line.place]
-    e addLineRow state,line,depth,before,most,zeros
-      s before=""
-  add state,"</tbody></table>\n"
+    s:line.number!=state.lines[line.place-1].number first=line.place,made=-1,row=null
+    i line.isMade s:made<0 made=line.place
+    e addCost state,row,state.lineCosts[line.place]
+    -- one line in the file can be more than one here. Only the biggest branch of a switch counts
+    i line.number!=state.lines[line.place+1].number i made>=0 walkBlock state,sub.place,made,line.place+1,state.lineRuns[made],part
+        addCost state,row,part
+      writtenLine state,starts,line.number,text
+      addLineRow state,state.lines[first],row,text,most,zeros
+  concat state.file,"</tbody></table>\n"
 
 --| makes the whole page, in state.file
 makePage state::compiler:
+  s starts=(0,0) #[int,200000]
   s most,worst=0 #float
-  s percent,zeros,worstZeros=0 #int
+  s percent,zeros,worstZeros=0,at=0 #int
   s state.file=""
-  add state,"<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>Costs: "
+  concat state.file,"<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>Costs: "
   addShown state,state.fileName
-  add state,"</title>\n<style>\n:root{color-scheme:light dark;--line:#8884}\n"
-  add state,"body{max-width:70rem;margin:0 auto;padding:1rem;font:16px/1.5 system-ui}\n"
-  add state,"code{font-family:Consolas,Menlo,monospace;white-space:pre-wrap}td code{display:block;overflow-wrap:anywhere}a{color:light-dark(#0b5cad,#7db7ff)}\n"
-  add state,"h2{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}h2 span{margin-left:.5rem;font-weight:normal}td a{color:inherit}.model td{text-align:left;white-space:normal}.model code{display:inline}.model td:first-child{white-space:nowrap}\n"
-  add state,"table{border-collapse:collapse;width:100%}th,td{padding:.2rem .6rem;text-align:right;vertical-align:top}th:nth-child(2),td:nth-child(2){text-align:left;min-width:12rem}td:nth-child(n+3){max-width:16rem}td:last-child{white-space:nowrap}\n"
-  add state,"thead{border-bottom:1px solid var(--line)}tbody tr{background:rgb(230 70 20/calc(var(--heat)*.6%))}\n"
-  add state,"@media(max-width:800px){table{display:block;overflow:auto}}\n</style>\n</head>\n<body>\n<h1>Costs: "
+  concat state.file,"</title>\n<style>\n:root{color-scheme:light dark;--line:#8884}\n"
+  concat state.file,"body{max-width:70rem;margin:0 auto;padding:1rem;font:16px/1.5 system-ui}\n"
+  concat state.file,"code{font-family:Consolas,Menlo,monospace;white-space:pre-wrap}td code{display:block;overflow-wrap:anywhere}a{color:light-dark(#0b5cad,#7db7ff)}\n"
+  concat state.file,"h2{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}h2 span{margin-left:.5rem;font-weight:normal}td a{color:inherit}.model td{text-align:left;white-space:normal}.model code{display:inline}.model td:first-child{white-space:nowrap}\n"
+  concat state.file,"table{border-collapse:collapse;width:100%}th,td{padding:.2rem .6rem;text-align:right;vertical-align:top}th:nth-child(2),td:nth-child(2){text-align:left;min-width:12rem}td:nth-child(n+3){max-width:16rem}td:last-child{white-space:nowrap}\n"
+  concat state.file,"thead{border-bottom:1px solid var(--line)}tbody tr{background:rgb(230 70 20/calc(var(--heat)*.6%))}\n"
+  concat state.file,"@media(max-width:800px){table{display:block;overflow:auto}}\n</style>\n</head>\n<body>\n<h1>Costs: "
   addShown state,state.fileName
-  add state,"</h1>\n<details><summary>Cost model</summary>\n<table class='model'><tbody>\n"
-  add state,"<tr><td>1</td><td>arithmetic, comparison, logic, index, store, print, branch test, loop iteration, call, command</td></tr>\n"
-  add state,"<tr><td>1 per element</td><td>array and text copy, print, compare</td></tr>\n"
-  add state,"<tr><td>0</td><td>variable, field, <code>.len</code> and <code>.max</code> reads</td></tr>\n"
-  add state,"<tr><td>max</td><td>branches of <code>i</code>/<code>e i</code>/<code>e</code></td></tr>\n"
-  add state,"<tr><td>sum</td><td>callee cost, included in the calling line</td></tr>\n"
-  add state,"<tr><td><code>[]</code></td><td>max over all elements</td></tr>\n"
-  add state,"<tr><td>~</td><td>estimate, never below the true max (too many recursive call paths to count exactly)</td></tr>\n"
-  add state,"<tr><td>excluded</td><td>blocking time (<code>z</code>, <code>r</code>, <code>y</code>, <code>d</code>), null fill of skipped indexes</td></tr>\n"
-  add state,"</tbody></table>\n</details>\n"
+  concat state.file,"</h1>\n<details><summary>Cost model</summary>\n<table class='model'><tbody>\n"
+  concat state.file,"<tr><td>1</td><td>arithmetic, comparison, logic, index, store, print, branch test, loop iteration, call, command</td></tr>\n"
+  concat state.file,"<tr><td>1 per element</td><td>array and text copy, print, compare</td></tr>\n"
+  concat state.file,"<tr><td>0</td><td>variable, field, <code>.len</code> and <code>.max</code> reads</td></tr>\n"
+  concat state.file,"<tr><td>max</td><td>branches of <code>i</code>/<code>e i</code>/<code>e</code></td></tr>\n"
+  concat state.file,"<tr><td>sum</td><td>callee cost, included in the calling line</td></tr>\n"
+  concat state.file,"<tr><td><code>[]</code></td><td>max over all elements</td></tr>\n"
+  concat state.file,"<tr><td>~</td><td>estimate, never below the true max (too many recursive call paths to count exactly)</td></tr>\n"
+  concat state.file,"<tr><td>excluded</td><td>blocking time (<code>z</code>, <code>r</code>, <code>y</code>, <code>d</code>), null fill of skipped indexes</td></tr>\n"
+  concat state.file,"</tbody></table>\n</details>\n"
   -- the subroutines are added up first, so the list at the top can show them all
   s state.stackSize=0,state.walks=0,state.depth=0,state.lowest=1000000,state.isRough=false,state.isEstimate=false
   foreach sub in state.subs:
@@ -7652,20 +8001,25 @@ makePage state::compiler:
     i state.tallies[sub.place].isFinished=false costSub state,sub.place
     worthOf state,state.tallies[sub.place].total,most,zeros
     s:zeros>worstZeros|zeros=worstZeros&most>worst worst=most,worstZeros=zeros
-  add state,"<table><thead><tr><th></th><th>Subroutine</th><th>Cost</th><th>Max ops</th></tr></thead><tbody>\n"
+  concat state.file,"<table><thead><tr><th></th><th>Subroutine</th><th>Cost</th><th>Max ops</th></tr></thead><tbody>\n"
   foreach sub in state.subs:
     worthOf state,state.tallies[sub.place].total,most,zeros
     addPercent most,zeros,worst,worstZeros,percent
     fillIn state,state.file,"<tr style='--heat:$'><td></td><td><a href='#%'>%</a></td><td>O(",(sub.name,sub.name),(percent)
     addFormula state,state.tallies[sub.place].total,true
-    add state,")</td><td>"
-    i state.tallies[sub.place].isEstimate add state,"~"
+    concat state.file,")</td><td>"
+    i state.tallies[sub.place].isEstimate concat state.file,"~"
     addMost state,most,zeros
-    add state,"</td></tr>\n"
-  add state,"</tbody></table>\n"
+    concat state.file,"</td></tr>\n"
+  concat state.file,"</tbody></table>\n"
+  foreach letter in state.source:
+    s at=at+1
+    s:letter='\n' starts[starts.len]=at
+  s starts[starts.len]=at+1
   foreach sub in state.subs:
-    addSubCost state,sub
-  add state,"</body>\n</html>\n"
+    addSubCost state,sub,starts
+  concat state.file,"</body>\n</html>\n"
+  i state.file.len=state.file.max fail state,"the program is too long"
 
 --| counts what every line costs, and makes the page
 showCosts state::compiler:
@@ -7982,6 +8336,19 @@ addFileRoutines state::compiler:
   routine state,"concatCommand",yes
   i yes assemble state,"mov rcx,[rsp+8]; mov rdx,[rsp+16]; mov r8,[rsp+24]; cmp rcx,2; jb .end; cmp r8,2; jb .end; mov r9d,[r8]; mov r10d,[rcx]; mov r11d,[rdx+16]; sub r11d,r10d; cmp r9d,r11d; cmovg r9d,r11d; add r10d,r9d; mov [rcx],r10d; sub r10d,r9d; lea rcx,[rcx+r10*4]"
     assemble state,"xor edx,edx; .next: cmp edx,r9d; jge .end; mov eax,[r8+rdx*4+4]; mov [rcx+rdx*4+4],eax; inc edx; jmp .next; .end: ret"
+  routine state,"clobberCommand",yes
+  -- r8d: how many it copies. They go to the start, so text and part can be the same array
+  i yes assemble state,"mov rcx,[rsp+8]; mov rdx,[rsp+24]; mov edx,[rdx]; mov r8,[rsp+40]; mov r8d,[r8]; mov r9,[rsp+56]; mov r10,[rsp+64]; cmp r9,2; jb .end; xor eax,eax; cmp rcx,2; jb .none; cmp edx,err; jge .none; cmp r8d,err; jge .none"
+    assemble state,"mov r11d,[rcx]; cmp r8d,r11d; cmovg r8d,r11d; test edx,edx; cmovs edx,eax; test r8d,r8d; jle .none; sub r8d,edx; jle .none; mov r10d,[r10+16]; cmp r8d,r10d; cmovg r8d,r10d; lea rcx,[rcx+rdx*4]; xor edx,edx"
+    assemble state,".next: mov eax,[rcx+rdx*4+4]; mov [r9+rdx*4+4],eax; inc edx; cmp edx,r8d; jl .next; mov [r9],r8d; ret; .none: mov [r9],0; .end: ret"
+  routine state,"startsWithCommand",yes
+  i yes assemble state,"mov rcx,[rsp+8]; mov rdx,[rsp+24]; mov r8,[rsp+40]; xor eax,eax; cmp rcx,2; jb .end; cmp rdx,2; jb .end; mov r9d,[rdx]; mov r10d,[rcx]; cmp r9d,r10d; jg .end"
+    assemble state,".next: dec r9d; js .yes; mov r10d,[rcx+r9*4+4]; mov r11d,[rdx+r9*4+4]; cmp r10d,r11d; je .next; jmp .end; .yes: mov eax,1; .end: mov [r8],eax; ret"
+  routine state,"findCommand",yes
+  -- r8d: the place it looks at. r10d: the last one where what it looks for still fits
+  i yes assemble state,"push rbx; push rsi; push rdi; mov rcx,[rsp+32]; mov rdx,[rsp+48]; mov r8,[rsp+64]; mov r8d,[r8]; mov r9,[rsp+80]; mov eax,-1; cmp rcx,2; jb .end; cmp rdx,2; jb .end; cmp r8d,err; jge .end"
+    assemble state,"xor r10d,r10d; test r8d,r8d; cmovs r8d,r10d; mov r10d,[rcx]; mov r11d,[rdx]; sub r10d,r11d; .next: cmp r8d,r10d; jg .end; lea rsi,[rcx+r8*4]; xor ebx,ebx"
+    assemble state,".same: cmp ebx,r11d; jge .found; mov edi,[rdx+rbx*4+4]; cmp [rsi+rbx*4+4],edi; jne .differs; inc ebx; jmp .same; .differs: inc r8d; jmp .next; .found: mov eax,r8d; .end: mov [r9],eax; pop rdi; pop rsi; pop rbx; ret"
   routine state,"fileName",yes
   -- makes the text at rcx a name that Windows can read. rax is 0 if that can't be done
   i yes assemble state,"xor eax,eax; cmp rcx,2; jb .end; mov edx,[rcx]; xor r8d,r8d; mov r9d,edx; .next: dec r9d; js .done; mov r10d,[rcx+4]; add rcx,4; cmp r10d,err; jge .next; cmp r8d,1022; jg .end; movzx r10d,r10b; movzx r10d,byte [asciiOf+r10]; mov byte [nameRoom+r8],r10b; inc r8d; jmp .next"
@@ -8292,6 +8659,10 @@ addLanguage state::compiler:
   --| `s dogs #[dog,100,split]`
   --| Stores an array of your own type field by field, like xxx yyy zzz. Good for going through one field of many items. The type can't have an array in it, and an item has to be copied before you can pass it as a whole.
   addWord state,"split"
+  -- Switch
+  --| `s size=x n 1,"one"|2,"two"|"many" #[char,9]`
+  --| Picks a value. This is `"one"` if `n` is 1, `"two"` if it's 2, and else `"many"`. Without an else it's `null`, and `concat` adds nothing. The first case that's right counts. It works anywhere a value goes, but not on a loop's line. It goes on to the end of the line, so put it in brackets if something comes after it: `w (x n 1,"one"|"many")," dogs"`. What it gives can be another switch: `w x n 1,"one"|x m 1,"two"|"many"`.
+  addWord state,"x"
   -- Values
   --| `s x=null`
   --| Nothing has been put here yet. Everything starts as `null`.
@@ -8313,8 +8684,17 @@ addLanguage state::compiler:
   --| Waits for a typed yes or no, and puts `true` or `false` in `again`. `y` and `n` work too. It asks until it gets one of those. If there's nothing left to read, it's `err`.
   addCommand state,"y",(3),(true)
   --| `concat name," smith"`
-  --| Adds text to the end of `name`. If it doesn't all fit, the rest is left out.
+  --| Adds text or one char to the end of `name`. If it doesn't all fit, the rest is left out. A char that's `null` adds nothing.
   addCommand state,"concat",(4,4),(true,false)
+  --| `clobber name,0,3,start`
+  --| Replaces everything in `start` with a part of `name`: here spots 0, 1 and 2, like `name[0..3]` in a `foreach`. If it doesn't all fit, the rest is left out. Both can be the same array.
+  addCommand state,"clobber",(4,0,0,4),(false,false,false,true)
+  --| `startsWith name,"bo",yes`
+  --| `yes` is `true` if `name` starts with that text.
+  addCommand state,"startsWith",(4,4,3),(false,false,true)
+  --| `find name,"b",0,place`
+  --| Looks for text in `name`, from spot 0 on, and puts where it starts in `place`. It's -1 if it isn't there.
+  addCommand state,"find",(4,4,0,0),(false,false,false,true)
   --| `toInt 2.7,n`
   --| Turns a float into a normal whole number and puts it in `n`. The part after the dot is dropped, so this is 2.
   addCommand state,"toInt",(1,0),(false,true)
