@@ -1,4 +1,5 @@
 docs/
 *.c
+*.cost.html
 *.exe
 !haltron.exe

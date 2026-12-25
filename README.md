@@ -2,7 +2,7 @@
 
 A small programming language with two big promises: **every program finishes**, and **nothing you write can crash**.
 
-```lua
+```elm
 --| a place on the screen
 spot:
   x::int
@@ -55,7 +55,7 @@ main:
 
 `int`, `float`, `char` and `bool` are all 4 bytes. Saving one as another keeps the bytes the same:
 
-```lua
+```elm
 main:
   s letter='a' #char
   s number=letter #int
@@ -82,7 +82,7 @@ So `'7'+1` is 8. Files and the screen still use normal characters, they're chang
 
 `null` and `err` stay what they are in every type. The one to watch out for is `int` and `float`, because floats store numbers in a different way. The bytes of an int 5 are a tiny number in a float, not 5.0. Use `toFloat` and `toInt` to keep the number instead:
 
-```lua
+```elm
 main:
   s count=5 #int
   s x,y=5 #float
@@ -96,7 +96,7 @@ A number you write yourself just works, like the `y=5` above. So does math that 
 
 `main` can take arguments. They're filled in from what's typed after the program's name, so this one runs with `./hello.exe bob 3`:
 
-```lua
+```elm
 main name::[char,50],times::int:
   foreach turn in 0..times 100:
     p "hi ",name,'\n'
@@ -106,7 +106,7 @@ Numbers and text that weren't typed are `null` and empty, and a word that doesn'
 
 ## Drawing in a window
 
-```lua
+```elm
 main:
   s screen #[[int,320],200]
   window "colors",320,200
@@ -121,7 +121,7 @@ You can resize it, and F11 makes it fill the whole screen. `draw` shows at most 
 
 `held` and `mouse` are for games. This one moves a square with W, A, S, D or the mouse:
 
-```lua
+```elm
 main:
   s screen #[[int,160],100]
   s x=80,y=50,moveX,moveY #int
@@ -157,6 +157,14 @@ You need gcc. This builds a program and runs it, or shows what's wrong and on wh
 
 Anything after the file name goes to the program. Add this folder to your PATH to use `halt` from anywhere.
 
+`cost` writes a cost report, `hello.cost.html`, instead of the C file:
+
+```sh
+./haltron.exe hello.halt cost
+```
+
+It has the worst case of every subroutine with constants, like `O(5n)` instead of `O(n)`, the bound of each variable, and the max ops, runs and share of each line, colored by share. Every loop and self-call has a limit, so every bound is a hard limit. [Report for the compiler](https://larzp123.github.io/HaltTron/cost.html).
+
 The compiler is written in Haltron and compiles itself. It turns a program into C, and gcc turns that into an exe, so you can also do it in two steps:
 
 ```sh
@@ -180,4 +188,6 @@ mkdir docs
 ./haltron.exe docs.halt
 gcc -O2 docs.c -o docs.exe
 ./docs.exe
+./haltron.exe haltron.halt cost
+mv haltron.cost.html docs/cost.html
 ```
