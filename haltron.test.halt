@@ -1,0 +1,1204 @@
+-- Tests for haltron.halt. Every subroutine without arguments is a test. They only call subroutines of haltron.halt.
+-- If they all pass, nothing gets written. To run them:  haltron haltron.test.halt  and then  haltron.test.exe
+
+-- types that the tests use
+
+spot:
+  x::int
+  y::int
+
+person:
+  name::[char,10]
+  age::int
+  home::spot
+  scores::[int,3]
+
+--| one thing with a type that's picked later, and a note about it
+box a:
+  inside::a
+  list::[a,3,together]
+  note::[char,10]
+
+--| a program, how its error starts, and its tests
+mover:
+  age::int
+  speed::float
+
+sample:
+  program::[char,400]
+  error::[char,300]
+  tests::[char,200]
+
+-- ---------- numbers ----------
+
+edgesOfInts:
+  s low=-2147483645,high=2147483645,step=5 #int
+  s small=-0.0,half=0.5 #float
+  s number #int
+  q high+1=err&high*2=err&high-low=err&high+step=err "too high: ",high+1,' ',high*2,' ',high-low,' ',high+step
+  q low-1=err&low-2=err&low-3=err&low-4=err "one to four steps too low: ",low-1,' ',low-2,' ',low-3,' ',low-4
+  q low*2=err&low+low=err&low-step=err&step-high-high=err "too low: ",low*2,' ',low+low,' ',low-step,' ',step-high-high
+  q -low=high&-high=low&low*(-1)=high&low/(-1)=high&low+high=0 "turned around: ",-low,' ',-high,' ',low/(-1)
+  q low%10=5&low/2=-1073741822&low/1=low&low%(-1)=0&low*0=0 "dividing it: ",low%10,' ',low/2
+  q 2^30*2=err&(-2)^31=err&(-2)^30=1073741824&(-46341)^2=err "powers: ",(-2)^31
+  q "-2147483645"#int=low&"2147483645"#int=high&"2147483646"#int=err&"-2147483646"#int=err "from text"
+  toInt -2147483648.0,number
+  q number=err "a float below it: ",number
+  toInt -2147483520.0,number
+  q number=-2147483520 "a float just inside: ",number
+  -- the bytes of -0.0 would be below every int
+  s number=small
+  q number=0&small#int=0&-(small#int)=0 "the bytes of -0.0: ",number
+  s number=half
+  q number=1056964608 "the bytes of 0.5: ",number
+
+wholeNumbers:
+  s a=7,b=2,c=4,zero=0,big=2147483645,edge=65536,bad=err,none #int
+  q a+b=9&a-b=5&b-a=-5&a*b=14 "+ - and *"
+  q a/b=3&-a/b=-3&zero/a=0 "/ drops the rest, toward 0"
+  q a%b=1&a%c=3&zero%a=0 "%"
+  q a^b=49&a^zero=1&b^-1=0 "^"
+  q b+a*c=30&(b+a)*c=36&b*a^2=98 "^ goes before *, and * before +"
+  q a-b-c=1&24/c/b=3&10-a%c=7&-a+b=-5 "the same signs go left to right"
+  q big+1=err&big*2=err&-big-4=err&edge*edge=err&10^10=err "too big or too low is err"
+  q -big=-2147483645&-big-3=err&edge*32767=2147418112 "the lowest int, and just under the most"
+  q a/zero=err&a%zero=err&zero/zero=err "dividing by 0"
+  q none=null&none+1=err&1-none=err&none*0=err&none/2=err "math with null"
+  q bad+1=err&bad*0=err&bad/2=err&bad^2=err "math with err"
+  q b<c&b<=c&c>b&c>=4&b!=c&(b=c)=false&(b>c)=false "comparing"
+  q none!=err&none!=0&(none<5)=false&(none>=5)=false&(bad<5)=false&(bad>5)=false "null and err have no order"
+  i none%2=0|none<5:
+    q false "null isn't even, and it isn't under 5"
+  s none=big+1
+  q none=err "saving a number that's too big: ",none
+
+fractions:
+  s a=2.5,b=0.5,zero=0,big=1000000.0,least=0.1,none,copy #float
+  q a+b=3&a-b=2&a*b=1.25&a/b=5&-a=-2.5&a*2=5 "+ - * and /"
+  q 7.5%2=1.5&2.0^3=8&2.0^-1=0.5 "% and ^"
+  q 9^0.5=3&2^0.5>1.414&2^0.5<1.415 "square roots"
+  q least<b&b=0.5&-b<least&zero=-zero "comparing"
+  q 5/zero=err&a/zero=err "dividing by 0"
+  q none=null&none+1.0=err&1.0/none=err "math with null"
+  s copy=none
+  q copy=null "a copy of null is ",copy
+  s copy=1
+  foreach n in 0..4:
+    s copy=copy*b
+    s:n=3 copy=none
+  q copy=null "null after math in a loop is ",copy
+  foreach n in 0..3:
+    s big=big*big
+  q big=err&1.0/big=err&(big<5.0)=false&(big>5.0)=false "too big for a float is ",big
+
+countingInLoops:
+  s yes #bool
+  s total=0,down=0,count=0,high=2147483640,low=-2147483640,most=1000 #int
+  s list #[int,10]
+  foreach a in 0..100:
+    foreach b in 0..100:
+      s total=total+a,down=down-b
+  q total=495000&down=-495000 "up to ",total," and down to ",down
+  foreach n in 0..10:
+    s high=high+1,low=low-1
+  q high=err&low=err "past the edge it's ",high," and ",low
+  foreach n in 0..most 5:
+    s count=count+1
+  q count=5 "a limit of 5 ends it after ",count
+  s most=3,count=0
+  foreach n in 0..most 5:
+    s count=count+1
+  q count=3 "3 turns with a limit of 5: ",count
+  foreach n in 2..6:
+    s list[list.len]=n
+  isSame list,(2,3,4,5),yes
+  q yes "2..6 doesn't have the 6"
+  s list=null
+  foreach n in -2..1:
+    s list[list.len]=n
+  isSame list,(-2,-1,0),yes
+  q yes "from a negative number"
+  s list=null
+  foreach n in 5..2:
+    s list[list.len]=n
+  q list.len=0 "backward never runs"
+  foreach n in 0..3:
+    s fresh #int
+    q fresh=null "a variable is made again on every turn"
+    s fresh=n,count=n
+  q count=2 "the last turn was ",count
+
+-- ---------- true, false and deciding ----------
+
+trueAndFalse:
+  s yes=true,no=false,empty #bool
+  s x=1,y=1 #int
+  q yes&no!=true&(yes&no)=false&(yes|no)&(no|no)=false "& and |"
+  q (yes@x@no)&(yes@x@yes)=false "xor"
+  q (no@n@no)&(yes@n@no)=false "nor"
+  q yes|no&no "& goes before |"
+  q empty!=true&empty!=false "null isn't true or false"
+  i empty|err|empty=false:
+    q false "null and err don't run an i"
+  s:x=1 y=5
+  q y=5 "a set that's true"
+  s:x=2 y=6
+  s:null y=7
+  q y=5 "a set that isn't true changed it to ",y
+  s:x=1 x=8,y=9
+  q x=8&y=9 "two sets at once"
+
+branches:
+  s yes #bool
+  s seen #[int,6]
+  s x=5,result=0 #int
+  foreach n in 0..5:
+    i n=0:
+      s seen[seen.len]=10
+    ei n<3:
+      s seen[seen.len]=20
+    ei n=3:
+      s seen[seen.len]=30
+    e s seen[seen.len]=40
+  isSame seen,(10,20,20,30,40),yes
+  q yes "i, ei and e"
+  i x>1:
+    i x>10:
+      s result=1
+    e s result=2
+      s result=result+1
+  e s result=9
+  q result=3 "an i in an i gives ",result
+
+-- ---------- text ----------
+
+texts:
+  s name="bob",same="bob",other="bot" #[char,8]
+  s longer="bob" #[char,50]
+  s marks="a\"b\\c\n" #[char,20]
+  s back #[char,10]
+  q name=same&name!=other&name=longer&name="bob" "comparing"
+  q name!="bo"&name!="bobs"&name!="" "shorter, longer and empty"
+  q marks.len=6&marks[1]='"'&marks[3]='\\'&marks[5]='\n' "marks count as one letter: ",marks.len
+  q "a -- b".len=6 "-- in text isn't a note"
+  foreach letter in "abc":
+    s back[back.len]=letter
+  q back="abc" "going through written text: ",back
+  foreachpair a,b in back:
+    sXor a=b
+  q back="cba" "turned around: ",back
+  concat name," smith"
+  q name="bob smit" "what doesn't fit is left out: ",name
+  concat name,""
+  q name.len=8 "adding nothing"
+  s name="x"
+  concat name,name
+  q name="xx" "onto itself: ",name
+
+letters:
+  s a='a',digit='7',quote='\'',none #char
+  s number #int
+  q a+1='b'&digit+1=8&'z'<'A' "letters count up, and small ones go first"
+  q quote!=null&none=null "a quote, and nothing"
+  s number=a
+  q number=10 "'a' is ",number
+  s number='A'
+  q number=36 "'A' is ",number
+  s number=' '
+  q number=62 "a space is ",number
+
+changingTypes:
+  s five=5,none,number #int
+  s yes=5 #bool
+  s letter #char
+  s bytes,x #float
+  q 10#char='a'&yes&(0#bool)=false "an int as a char and a bool"
+  s bytes=five#float
+  q bytes!=5&bytes#int=5 "the bytes of 5 aren't 5.0"
+  s letter=none,x=none
+  q letter=null&x=null "null stays null"
+  s none=err,letter=none,x=none
+  q letter=err&x=err "err stays err"
+  q "42"#int=42&"-7"#int=-7&"2.5"#float=2.5&"abc"#int=err "text as a number"
+  toInt 2.7,number
+  q number=2 "2.7 is ",number
+  toInt -2.7,number
+  q number=-2 "-2.7 is ",number
+  toInt 10000000000.0,number
+  q number=err "too big is ",number
+  toInt null,number
+  q number=null "null is ",number
+  toFloat 5,x
+  q x=5&x/2=2.5 "5 is ",x
+  toFloat err,x
+  q x=err "err is ",x
+
+textsAndSizes:
+  s short="abc" #[char,5]
+  s long="0123456789" #[char,10]
+  s lines=("one","","three") #[[char,6],4]
+  s back #[char,30]
+  s number=0 #int
+  concat short,long
+  q short="abc01"&short.len=5&long.len=10 "only as much as fits: ",short
+  s short=""
+  q short.len=0&short[0]=null&short=""&short[-1]=null "an empty text"
+  s short[2]='x'
+  q short.len=3&short[0]=null&short="x"&short!="" "the letters before a new one are null, and don't count: ",short.len
+  foreach line in lines:
+    s number=number*10+line.len
+    concat back,line
+    concat back,","
+  q number=305&back="one,,three," "going through texts: ",number,' ',back
+  s lines[1]=lines[2],lines[2]=back
+  q lines[1]="three"&lines[2]="one,,t"&lines[0]="one" "a longer text gets cut: ",lines[2]
+  s back=""
+  foreach letter in long[2..5]:
+    s back[back.len]=letter
+  q back="234" "a part of a text: ",back
+  foreach letter in long[7..99]:
+    s letter='z'
+  q long="0123456zzz" "changing the end of a text: ",long
+  s number=0
+  foreach letter in long[5..2]:
+    s number=number+1
+  foreach letter in short[0..0]:
+    s number=number+1
+  q number=0 "parts with nothing in them: ",number
+
+-- ---------- arrays ----------
+
+listOfThree:
+  s yes #bool
+  s list=(1,2,3) #[int,5]
+  s full=(4,5,6) #[int,3]
+  s total=0,at #int
+  q list.len=3&list.max=5&list[0]=1&list[2]=3&list[3]=null "len, max and the items"
+  q full[-1]=6&full[-3]=4&full[3]=4&full[7]=5&full[-4]=6 "positions go around"
+  q full[at]=err&full[1/0]=err "null and err aren't positions"
+  q list[list[0]]=2&list[list[list[0]]]=3 "an item as a position"
+  foreach item in list:
+    s total=total+item
+  q total=6 "only the used part, not ",total
+  s total=0
+  foreach item in list[1..3]:
+    s total=total+item
+  q total=5 "list[1..3] adds up to ",total
+  s total=0
+  foreach item in list[1..100]:
+    s total=total+item
+  q total=5 "a part past the end adds up to ",total
+  s full[at]=9
+  isSame full,(4,5,6),yes
+  q yes "saving at null does nothing"
+  s full[-1]=8
+  isSame full,(4,5,8),yes
+  q yes "saving at -1"
+  foreach item in full:
+    s item=item*2
+  isSame full,(8,10,16),yes
+  q yes "changing an item changes the array"
+
+listThatChanges:
+  s yes #bool
+  s list,copy #[int,5]
+  s small=(7,8) #[int,5]
+  s even=(1,2,3,4) #[int,4]
+  s count=0 #int
+  foreach item in list:
+    s count=count+1
+  foreachpair a,b in list:
+    s count=count+1
+  q count=0 "an empty array runs ",count
+  s list[list.len]=7
+  q list.len=1 "adding one: ",list.len
+  s list[3]=9
+  q list.len=4&list[1]=null&list[2]=null "a jump ahead leaves a gap: ",list.len
+  foreach n in 0..5:
+    s list[n]=n*n
+  q list[-1]=16&list[7]=4 "full: ",list[-1],' ',list[7]
+  s copy=list,list[2]=null
+  q copy[2]=4&list[2]=null&list[2]+1=err "a copy doesn't change: ",copy[2]
+  s list=small
+  q list.len=2&list[4]=null "it's short now: ",list.len,' ',list[4]
+  s copy=list
+  q copy.len=2&copy[3]=null "the copy too: ",copy.len
+  foreach n in 0..4:
+    s copy[n]=n
+  q copy[4]=null&copy[3]=3 "one spot wasn't filled: ",copy[4]
+  s copy=null
+  q copy.len=0 "null empties it"
+  foreachpair a,b in even:
+    sXor a=b
+  isSame even,(4,3,2,1),yes
+  q yes "turned around"
+
+grids:
+  s grid #[[int,4],3]
+  s row=(5,6) #[int,4]
+  s cube #[[[int,2],2],2]
+  s total=0 #int
+  s grid[1][2]=5
+  q grid.len=2&grid[1].len=3&grid[0].len=0&grid[1][0]=null "only what was used is there"
+  foreach y in 0..3:
+    foreach x in 0..4:
+      s grid[y][x]=y*x
+  foreach line in grid:
+    foreach cell in line:
+      s total=total+cell
+  q total=18&grid[-1][-1]=6 "full, it adds up to ",total
+  s grid[1]=row
+  q grid[1].len=2&grid[1][1]=6&grid[1][3]=null "a shorter row: ",grid[1][3]
+  sXor grid[1]=grid[2]
+  q grid[2][3]=null&grid[1][3]=6 "swapped rows: ",grid[2][3],' ',grid[1][3]
+  s cube[1][0][1]=7
+  q cube[1][0][1]=7&cube[-1][0][-1]=7 "three deep"
+
+dividingByFixed:
+  s most=2147483645,least=-2147483645,bad=err,sum=0 #int
+  q most/3=715827881&most/7=306783377&most/10=214748364&most/641=3350208 "the biggest: ",most/3,' ',most/7,' ',most/10
+  q least/3=-715827881&least/7=-306783377&least/10=-214748364&least/2147483645=-1 "the smallest: ",least/3,' ',least/7,' ',least/10
+  q most%3=2&most%7=6&most%10=5&least%3=1&least%7=1&least%10=5 "what's left: ",least%3,' ',least%7,' ',least%10
+  q bad/3=err&bad%7=err&least/8=-268435455&least%8=3&least%6=1 "err, and 8 and 6: ",bad%7,' ',least%6
+  foreach n in -30..30:
+    s:n/7*7+n%7=n|n/7*7+n%7=n+7 sum=sum+1
+    q n%7>=0&n%7<7&n/7=-(-n/7) "7 and ",n
+  q sum=60 "both together give it back: ",sum
+
+dividingByHuge:
+  s most=2147483645,least=-2147483645,bad=err #int
+  q most/1073741824=1&least/1073741824=-1&most%1073741824=1073741821&1073741823/1073741824=0 "by 2^30: ",most/1073741824,' ',most%1073741824
+  q most/1500000000=1&least/1500000000=-1&1499999999/1500000000=0&least%1500000000=852516355 "by 1500000000: ",most/1500000000,' ',least%1500000000
+  q most/2147483645=1&most/2147483644=1&2147483643/2147483644=0&least/2147483645=-1 "by the biggest ints: ",most/2147483645,' ',most/2147483644
+  q most/(-2147483645)=-1&least/(-1500000000)=1&bad/1500000000=err "below 0, and err: ",most/(-2147483645)
+
+halves:
+  s sum=0,half #int
+  foreach n in -9..10:
+    s here=n #int
+    i here%2=0:
+      s half=here/2
+      q half*2=n "half of ",n," is ",half
+      s here=here-1
+      s half=here/2
+      q half*2-here<2&here-half*2<2 "it's odd now, so ",here,"/2 gets cut off: ",half
+      s sum=sum+1
+    ei here%6=3:
+      q here/3*3=here "a third of ",here," is ",here/3
+  q sum=9 "even ones from -9 to 9: ",sum
+  s half=err
+  i half%2=0:
+    q 1=2 "err isn't even"
+
+changedInPlace:
+  s counts #[int,6]
+  s number=2147483643,other=5,small=-2147483644 #int
+  s counts[0]=1,counts[1]=2147483645,counts[2]=err
+  foreach n in 0..4:
+    s counts[n]=counts[n]+1
+  q counts[0]=2&counts[1]=err&counts[2]=err&counts[3]=err&counts.len=4 "a spot, the biggest int, err and an empty spot: ",counts[0],' ',counts[1],' ',counts[2],' ',counts[3]
+  s counts[-6]=counts[-6]-3,counts[7]=5,counts[7]=counts[7]*counts[0]
+  q counts[0]=-1&counts[1]=-5 "spots that go around: ",counts[0],' ',counts[1]
+  s number=number+1,number=number+1
+  q number=2147483645 "up to the biggest: ",number
+  s number=number+1
+  q number=err "one more: ",number
+  s number=number-1
+  q number=err "err stays: ",number
+  s small=small-1,other=other-other*2,other=3-other
+  q small=-2147483645&other=8 "down to the smallest, and from itself: ",small,' ',other
+  s small=small-1
+  q small=err "one less: ",small
+
+doubles:
+  s big=300000000000000000000000000000000000000.0,x=1.5,bad=err #float
+  s runs=0 #int
+  q x*2.0=3.0&2.0*x=3.0&x*2.0*2.0=6.0&-x*2.0=-3.0 "twice: ",x*2.0,' ',2.0*x
+  q big*2.0=err&bad*2.0=err&(big*2.0>4.0)=false&(bad>4.0)=false&(bad<4.0)=false "too big: ",big*2.0
+  q x>1.0&(x>1.5)=false&x>=1.5&(x>=1.6)=false&x<1.6&x<=1.5 "next to a fixed number: ",x
+  foreach n in 0..200:
+    s:x>4.0 runs=runs+1
+    s x=x*2.0
+  q x=err&runs=126 "it doubles until it doesn't fit: ",runs
+
+itemsUsedAgain:
+  s people #[mover,4,together]
+  s rows=((1,2),(3,4),(5,6)) #[[int,2],3]
+  s sum=0 #int
+  foreach n in 0..4:
+    s people[n].age=n,people[n].speed=people[n].age*1.5
+    s people[n].speed=people[n].speed+people[n].age
+  q people[3].speed=7.5&people[0].speed=0.0&people.len=4 "one person on three lines: ",people[3].speed
+  foreach n in 0..4:
+    s people[n].age=people[3-n].age
+    s people[3-n].age=people[n].age+1
+  q people[0].age=4&people[1].age=3&people[2].age=2&people[3].age=3 "both ends change: ",people[0].age,' ',people[1].age,' ',people[2].age,' ',people[3].age
+  foreach n in 0..3:
+    s sum=sum+rows[n][0]*10
+    sXor rows[n]=rows[0]
+    s sum=sum+rows[n][0]+rows[0][1]
+  q sum=107 "rows that move: ",sum
+
+sameOnEveryTurn:
+  s grid #[[int,5],4]
+  s size=3,far=1,total=0,runs=0 #int
+  s half=0.5 #float
+  foreach y in 0..4:
+    foreach x in 0..5:
+      s grid[y][x]=y*size*size+x
+  q grid[3][4]=31&grid[0][4]=4 "3*3 in a loop: ",grid[3][4]
+  foreach y in 0..4:
+    foreach x in 0..5:
+      s total=total+grid[y][x]*(y*y+1)
+      s grid[y][x]=0
+  q total=2070 "a row gets read and changed: ",total
+  foreach n in 0..4:
+    s runs=runs+far*far*far
+    s far=far+1
+  q runs=100 "far changes, so far*far*far does too: ",runs
+  s total=0
+  foreach n in 0..3:
+    s size=n #int
+    foreach x in 0..2:
+      s total=total+size*size
+  q total=10&size=3 "a new size inside the loop: ",total,' ',size
+  foreach y in 0..4:
+    foreach x in 0..5:
+      s:half*half=0.25 grid[y-1][x]=size*size
+  q grid[-1][0]=9&grid[0][4]=9 "rows that go around: ",grid[-1][0]
+
+fourTurns:
+  s a,b,c #[int,12]
+  s yes #bool
+  s count=0,sum=0,low=0 #int
+  foreach x in 0..12:
+    s a[x]=x*3-7
+  q a.len=12&a[0]=-7&a[11]=26&a[7]=14 "12 numbers: ",a.len,' ',a[11]
+  foreach x in 0..12:
+    s b[x]=a[x-1]+a[x+1]
+  isSame b,(22,-8,-2,4,10,16,22,28,34,40,46,16),yes
+  q yes "both ends go around: ",b[0],' ',b[11]
+  foreach x in -2..12:
+    s sum=sum+b[x+2]
+  q sum=242 "from -2, and past the end: ",sum
+  s sum=0
+  foreach x in 0..12:
+    s c[x]=(a[x]-b[x])*(a[x]+2)
+  isSame c,(145,-8,1,-8,-35,-80,-143,-224,-323,-440,-575,280),yes
+  q yes "math: ",c[0],' ',c[5],' ',c[11]
+  foreach x in 0..12:
+    s:a[x]>=2&(b[x]<30|x=11) count=count+1,sum=sum-a[x]
+  q count=6&sum=-66 "adding up what fits: ",count,' ',sum
+  foreach x in 0..12:
+    i a[x]!=5:
+      s big=a[x]%8 #int
+      s:big<=4 low=low+1
+      i x<9:
+        s:big>4 c[x]=0
+        s:big<=4 c[x]=big
+  isSame c,(1,4,0,2,-35,0,3,0,1,-440,-575,280),yes
+  q yes&low=8 "only some of the four: ",c[4],' ',c[9],' ',low
+  foreach x in 0..12:
+    s sum=0 #int
+    foreach y in 0..3:
+      s sum=sum+a[x]*b[y]
+    s c[x]=sum
+  q c[0]=-84&c[1]=-48&c[11]=312 "a loop inside: ",c[0],' ',c[1],' ',c[11]
+  foreach x in 1..12:
+    s a[x]=a[x-1]
+  q a[11]=-7&a[1]=-7 "every turn needs the one before: ",a[11]
+
+fourShort:
+  s a,b,c #[int,13]
+  foreach x in 0..13:
+    s c[x]=2147483640+x
+  q c[5]=2147483645&c[6]=err&c[7]=err&c[9]=err&c[12]=err&c.len=13 "too big: ",c[6],' ',c[7]
+  s a=(1,2,3)
+  foreach x in 0..13:
+    s b[x]=a[x]
+  q b[2]=3&b[3]=null&b[12]=null&b.len=13 "an array that's too short: ",b[3]
+  foreach x in 5..13:
+    s a[x]=x
+  q a[2]=3&a[3]=null&a[5]=5&a[12]=12&a.len=13 "a hole in an array: ",a[3],' ',a[5]
+  foreach x in 0..13:
+    s:x>5 b[x]=a[x-1]
+  q b[5]=null&b[6]=5&b[12]=11 "from a hole: ",b[5],' ',b[6]
+  s b=null
+  foreach x in 0..13:
+    s:x%4=1 b[x]=x
+  q b.len=10&b[9]=9&b[8]=null "only some get made: ",b.len
+
+fourFractions:
+  s a,b #[float,11]
+  s grid #[[float,11],11]
+  s add #[bool,11]
+  s total=0 #int
+  foreach x in 0..11:
+    s a[x]=x*0.5
+    s add[x]=x%2=0
+  q a[10]=5.0&a.len=11 "11 fractions: ",a[10]
+  s a[2]=null,a[6]=err
+  foreach x in 0..11:
+    s b[x]=a[x]
+  q b[2]=null&b[6]=err&b[9]=4.5 "copies of null and err: ",b[2],' ',b[6]
+  foreach x in 0..11:
+    s b[x]=a[x]*2+1
+  q b[2]=err&b[6]=err&b[9]=10.0 "math with null and err: ",b[2],' ',b[6],' ',b[9]
+  foreach x in 0..11:
+    s b[x]=(x+1)*100000000000000000000000000000000000000.0
+  q b[2]>0.0&b[3]=err&b[10]=err "too big: ",b[3],' ',b[10]
+  foreach y in 0..11:
+    foreach x in 0..11:
+      s grid[y][x]=y-x*0.25
+  foreach x in 0..11:
+    s sum=0 #float
+    foreach y in 0..11:
+      s sum=sum+grid[y][x]*2.0
+    s a[x]=sum
+  q a[0]=110.0&a[4]=88.0&a[10]=55.0 "four columns at once: ",a[0],' ',a[4],' ',a[10]
+  foreach x in 0..11:
+    s:add[x] total=total+1
+    s:a[x]>90.0|add[x] b[x]=a[x]/4.0
+  q total=6&b[0]=27.5&b[10]=13.75&b[3]=23.375&b[9]=err "only some of the four: ",total,' ',b[3],' ',b[9]
+  foreach x in 0..11:
+    s a[x]=a[1]*0.5
+  q a[0]=52.25&a[1]=52.25&a[2]=26.125&a[10]=26.125 "one item for every turn, until it changes: ",a[2]
+  foreach row in grid:
+    foreach x in 1..11:
+      s row[x]=grid[2][x-1]+1.0
+  q grid[0][1]=3.0&grid[0][10]=0.75&grid[2][1]=3.0&grid[2][10]=12.0&grid[3][10]=12.0&grid[3][0]=3.0 "a row that's also changed: ",grid[2][10],' ',grid[3][10]
+
+movingPosition:
+  s list=(1,2,3,4) #[int,4]
+  s at=5,sum=0 #int
+  q (at<4&list[at]=2)=false&(at=5|list[at]=9) "the left side can be enough"
+  s at=2
+  foreach turn in 0..3:
+    s sum=sum+list[at]
+    s at=at+3
+  q sum=6 "3+2+1 is ",sum
+  s at=1
+  foreach turn in 0..2:
+    s sum=list[at]
+    s at=null
+  q sum=err "null isn't a position: ",sum
+  s at=3
+  i at>=0&at<4:
+    s at=at+1
+    q list[at]=1 "4 is the start again: ",list[at]
+  i at<4:
+    s at=0
+  ei at>=4:
+    s at=at*2147483
+    s at=at*1000
+  q at=err&list[at]=err "too big isn't a position: ",at
+
+-- ---------- types ----------
+
+people:
+  s one=("bob",30,(1,2),(5,6)),two,empty #person
+  s many #[person,3,together]
+  s spots=((1,2),(3,4)) #[spot,5,together]
+  s total=0 #int
+  q one.name="bob"&one.age=30&one.home.y=2&one.scores[1]=6 "every field"
+  q empty.age=null&empty.name.len=0&empty.home.x=null "an empty one"
+  s two=one,one.age=31,one.home.x=8,one.scores[2]=7,one.name[0]='r'
+  q one.home.x=8&one.home.y=2&one.scores.len=3&one.name="rob" "changing deep fields"
+  q two.age=30&two.home.x=1&two.scores.len=2&two.name="bob" "a copy doesn't change"
+  s many[1]=one,many[1].home=(4,5)
+  q many.len=2&many[1].name="rob"&many[1].home.y=5&one.home.y=2 "in an array"
+  s two=("al")
+  q two.name="al"&two.age=null&two.home.x=null "fields left out are null"
+  foreach place in spots:
+    s total=total+place.x*place.y,place.y=0
+  q total=14&spots[1].y=0 "going through types: ",total
+
+typesInTypes:
+  s whole=(5,(1,2),"five") #box[int]
+  s place=((1,2),((3,4),(5,6)),"spots") #box[spot]
+  s deep #box[box[int]]
+  s copy=place #box[spot]
+  q whole.inside=5&whole.list.len=2&whole.list[1]=2&whole.note="five" "an int inside: ",whole.inside,' ',whole.note
+  q place.inside.y=2&place.list[1].x=5&place.list.max=3 "a type inside: ",place.inside.y,' ',place.list[1].x
+  s copy.list[0].y=9,copy.inside.x=7
+  q place.list[0].y=4&place.inside.x=1&copy.list[0].y=9 "a copy is on its own: ",place.list[0].y
+  s deep.inside=whole,deep.inside.list[2]=8,deep.note="deep"
+  q deep.inside.list.len=3&deep.inside.list[0]=1&whole.list.len=2&deep.inside.note="five" "two deep: ",deep.inside.list.len
+  s place=null
+  q place.inside.x=null&place.list.len=0&place.note="" "cleared"
+
+leftToRight:
+  s grid #[[int,5],3]
+  s list=(3,1,2) #[int,6]
+  s at=0 #int
+  -- the array gets longer first, and then its new length is used
+  s grid[2][grid.len]=7
+  q grid.len=3&grid[2][3]=7&grid[2].len=4 "a position that counts the array: ",grid[2].len
+  s list[list.len]=list.len
+  q list.len=4&list[3]=3 "the right side goes first: ",list[3]
+  s at=at+1,list[at]=at,at=at+1
+  q at=2&list[1]=1 "one after another: ",at,' ',list[1]
+  s list[list[0]]=list[list[2]]
+  q list[3]=2 "positions from the array itself: ",list[3]
+  s list=(list[1],list[0],list[1])
+  q list.len=3&list[0]=1&list[1]=3&list[2]=1 "an array made from itself: ",list[0],list[1],list[2]
+  sXor list[0]=list[list[0]]
+  q list[0]=3&list[1]=1 "swapped by position: ",list[0],list[1]
+
+swaps:
+  s yes #bool
+  s a=1,b=2 #int
+  s list=(1,2,3) #[int,3]
+  s short="ab",long="xyz" #[char,5]
+  s first=(1,2),second=(3,4) #spot
+  sXor a=b
+  q a=2&b=1 "ints: ",a,' ',b
+  sXor list[0]=list[2]
+  isSame list,(3,2,1),yes
+  q yes "items"
+  sXor short=long
+  q short="xyz"&long="ab" "texts: ",short,' ',long
+  sXor first=second
+  q first.x=3&second.y=2 "types: ",first.x,' ',second.y
+
+splitArrays:
+  s spots=((1,2),(3,4)) #[spot,5,split]
+  s close=spots #[spot,3,together]
+  s rows=(((1,2),(3,4)),((5,6),(7,8))) #[[spot,3,split],2]
+  s one=(9,8) #spot
+  s total=0 #int
+  q spots.len=2&spots.max=5&spots[1].x=3&spots[1].y=4 "filled at once: ",spots[1].x,' ',spots[1].y
+  q close.len=2&close[0].y=2&close[1].x=3 "copied into one that's together: ",close[0].y,' ',close[1].x
+  s spots[4]=one,one.x=5
+  q spots.len=5&spots[2].x=null&spots[3].y=null&spots[4].x=9 "growing makes empty ones"
+  s spots[-1].y=7,spots[6].x=6
+  q spots[4].y=7&spots[4].x=9&spots[1].x=6&spots[0].x=1 "positions loop around: ",spots[4].y,' ',spots[1].x
+  sXor spots[0]=spots[4]
+  sXor spots[1]=one
+  q spots[0].x=9&spots[0].y=7&spots[4].x=1&spots[4].y=2 "swapped: ",spots[0].x,' ',spots[4].y
+  q one.x=6&one.y=4&spots[1].x=5&spots[1].y=8 "swapped with one that isn't in an array: ",one.x,' ',spots[1].y
+  s spots[2]=spots[0],spots[0]=null
+  q spots[2].y=7&spots[0].x=null&spots[0].y=null&spots[1].x=5 "copied and cleared"
+  s rows[0]=rows[1],rows[1][0].x=0
+  foreach row in rows:
+    foreach spot in row:
+      s total=total*10+spot.x+spot.y
+  q rows[0][0].x=5&total=12575 "arrays in arrays: ",total
+  s spots=close
+  q spots.len=2&spots[1].y=4 "and back: ",spots.len
+
+shortLoops:
+  s spots=((1,2),(3,4),(5,6)) #[spot,5,split]
+  s Spots=((7,7),(8,8)) #[spot,2,together]
+  s nums=(1,2,3) #[int,3]
+  s total=0 #int
+  foreach Spot:
+    s total=total+Spot.x*Spot.y
+  q total=44 "Spot is one of the spots: ",total
+  foreach Spot.x:
+    s Spot.x=Spot.x+1
+  q spots[0].x=2&spots[2].x=6&spots[2].y=6&Spots[0].x=7 "only the x: ",spots[0].x,' ',spots[2].x
+  s total=0
+  foreach spots.y:
+    foreach Num:
+      s total=total+spots.y*Num
+  q total=72 "the name of the array works too: ",total
+  foreachpair Spot,other in spots:
+    s total=total+Spot.x-other.x
+  q total=68 "in pairs: ",total
+
+-- ---------- subroutines ----------
+
+callsAtTheSameTime:
+  s first,second,third=7 #int
+  s list=(4,5) #[int,4]
+  s yes,no #bool
+  s name="abc=d" #[char,10]
+  plainNumber "123",first
+  plainNumber "45",second
+  plainNumber "9",third
+  q first=123&second=45&third=9 "nothing in common: ",first,' ',second,' ',third
+  plainNumber "6",list[0]
+  plainNumber "7",list[3]
+  q list.len=4&list[0]=6&list[1]=5&list[2]=null&list[3]=7 "spots of one array: ",list[0],' ',list[3]
+  plainNumber "1",first
+  plainNumber "2",first
+  q first=2 "the last one wins: ",first
+  isSame list,(6,5,null,7),yes
+  isSame list,(6,5),no
+  q yes&no=false "both only read it: ",yes,' ',no
+  findNameEnd name,0,first
+  findNameEnd name,first+1,second
+  findNameEnd name,second-1,third
+  q first=3&second=5&third=5 "each one needs the last answer: ",first,' ',second,' ',third
+  foreach turn in 0..3:
+    plainNumber "10",list[turn]
+    plainNumber "20",list[turn+1]
+  q list[0]=10&list[1]=10&list[2]=10&list[3]=20 "in a loop: ",list[2],' ',list[3]
+
+changedArguments:
+  s state #compiler
+  s list=(2,5,9) #[int,5]
+  s spots #[int,3]
+  s words=("One","Two") #[[char,10],3]
+  s sum=1.5 #float
+  s text="ABCDE" #[char,5]
+  s power=0,size,grid #int
+  s yes #bool
+  setUp state
+  findSlice state,"list[2..5]",size,grid
+  q size=4&grid=6 "two answers from one call: ",size,' ',grid
+  roundUp list[1],4
+  q list[1]=8&list[0]=2 "one item of an array: ",list[1]
+  insertAmount list,3
+  isSame list,(2,3,8,9),yes
+  q yes&list.len=4 "a whole array: ",list.len
+  insertAmount list,list[1]
+  isSame list,(2,3,3,8,9),yes
+  q yes "an array and one of its items"
+  lower words[1],words[2]
+  q words[2]="two"&words[1]="Two"&words.len=3 "a new text in an array: ",words[2]
+  lower text,text
+  q text="abcde" "the same text twice: ",text
+  lower "XY",text
+  q text="xy"&text.len=2&text[4]=null "a shorter text: ",text
+  addNumbersUp sum,power,sum,power
+  q sum=3&power=0 "the same number twice: ",sum
+  setUp state
+  plainType state,"[[int]]",grid
+  countLevels state,grid,size
+  q size=2 "a number in a type: ",size
+  s spots=(0,grid,7)
+  countLevels state,spots[1],spots[0]
+  q spots[0]=2 "two items: ",spots[0]
+  countLevels state,spots[1],spots[-2]
+  q spots[1]=0 "-2 is the same item, so it's 0 before it gets read: ",spots[1]
+  countLevels state,grid,grid
+  q grid=0 "the same variable, so it's 0 before it gets read: ",grid
+
+subroutinesInThemselves:
+  s state #compiler
+  s text #[char,60]
+  s levels,deep,other,round #int
+  s yes #bool
+  addNumber text,2147483645
+  addNumber text,-15
+  addNumber text,0
+  q text="2147483645-150" "every digit is a call: ",text
+  setUp state
+  plainType state,"[[[int,2],3],4]",deep
+  plainType state,"[[[int]]]",other
+  countLevels state,deep,levels
+  q levels=3 "3 levels: ",levels
+  isAlike state,deep,other,yes
+  q yes "only the sizes differ"
+  isAlike state,deep,state.types[other].itemType,yes
+  q yes=false "one has a level less"
+  -- a type that's an array of itself never ends, and the limit is 1000 calls
+  s round=state.types.len
+  s state.types[round].kind=4,state.types[round].itemType=round
+  countLevels state,round,levels
+  q levels=1000 "it stops at the limit: ",levels
+  countLevels state,round,levels
+  q levels=1000 "the limit starts again: ",levels
+  findCommand state,"concat",levels
+  q state.commands[levels].name="concat" "HALT in a loop: ",levels
+  findCommand state,"nope",levels
+  q levels=-1 "without HALT: ",levels
+
+-- ---------- commands ----------
+
+randomNumbers:
+  s n,low=0,high=0 #int
+  foreach turn in 0..1000:
+    j 1,6,n
+    q n>=1&n<=6 "j 1,6 gave ",n
+    s:n=1 low=low+1
+    s:n=6 high=high+1
+  q low>50&low<300&high>50&high<300 "1 came ",low," times and 6 came ",high
+  j 4,4,n
+  q n=4 "only one choice"
+  j 6,1,n
+  q n=err "backward"
+  j null,1,n
+  q n=err "from null"
+
+filesAndColors:
+  s text="old" #[char,10]
+  s ok #bool
+  s shade #int
+  readFile "no/such/file.txt",text,ok
+  q ok=false "reading a file that isn't there"
+  writeFile "no/such/file.txt",text,ok
+  q ok=false "writing in a folder that isn't there"
+  c 255,128,0,shade
+  q shade=16744448 "orange is ",shade
+  c 300,-5,0,shade
+  q shade=16711680 "too much and too little is ",shade
+  c null,0,0,shade
+  q shade=err "null is ",shade
+
+-- ---------- what the compiler refuses and accepts ----------
+
+refusedPrograms:
+  s cases #[sample,160,together]
+  -- commands and capitals
+  s cases[cases.len]=("main:\n  foo 1\n","x.halt:2: there is no command called foo")
+  s cases[cases.len]=("main:\n  while 1,2\n","x.halt:2: there is no command called while")
+  s cases[cases.len]=("main:\n  print a b c\n","x.halt:2: there is no command called print")
+  s cases[cases.len]=("main:\n  if true:\n    w 1\n","x.halt:2: there is no command called if")
+  s cases[cases.len]=("main:\n  for x in 0..3:\n    w 1\n","x.halt:2: there is no command called for")
+  s cases[cases.len]=("main:\n  stop\n","x.halt:2: there is no command called stop")
+  s cases[cases.len]=("main:\n  halt\n","x.halt:2: halt has the wrong capitals. It's HALT")
+  s cases[cases.len]=("main:\n  Halt\n","x.halt:2: Halt has the wrong capitals. It's HALT")
+  s cases[cases.len]=("main:\n  W 1\n","x.halt:2: W has the wrong capitals. It's w")
+  s cases[cases.len]=("main:\n  readfile 1\n","x.halt:2: readfile has the wrong capitals. It's readFile")
+  s cases[cases.len]=("main:\n  CLS\n","x.halt:2: CLS has the wrong capitals. It's cls")
+  s cases[cases.len]=("main:\n  Foreach x in 0..3:\n    w 1\n","x.halt:2: Foreach has the wrong capitals. It's foreach")
+  s cases[cases.len]=("myThing:\n  w 1\nmain:\n  mything\n","x.halt:4: mything has the wrong capitals. It's myThing")
+  s cases[cases.len]=("main:\n  err 1\n","x.halt:2: there is no command called err")
+  s cases[cases.len]=("main:\n  Foreach n in 0..3\n","x.halt:2: Foreach has the wrong capitals. It's foreach")
+  -- calls
+  s cases[cases.len]=("f a::int:\n  w a\nmain:\n  f 1,2\n","x.halt:4: f takes 1 argument, but this has 2")
+  s cases[cases.len]=("f a::int,b::int:\n  w a,b\nmain:\n  f 1\n","x.halt:4: f takes 2 arguments, but this has 1")
+  s cases[cases.len]=("f a::int:\n  w a\nmain:\n  s x #[int,3]\n  f x\n","x.halt:5: this is [int,3] but needs int")
+  s cases[cases.len]=("main:\n  s a #[char,5]\n  concat a,5\n","x.halt:3: this is int but needs [char]")
+  s cases[cases.len]=("main:\n  s a #bool\n  h 'w',a\n","x.halt:3: this is char but needs [char]")
+  s cases[cases.len]=("main:\n  s a #[int,3]\n  d a\n","x.halt:3: this is [int,3] but needs [[int]]")
+  s cases[cases.len]=("main:\n  HALT 1\n","x.halt:2: HALT goes on its own")
+  s cases[cases.len]=("main:\n  y 1,2\n","x.halt:2: y takes 1 argument, but this has 2")
+  s cases[cases.len]=("main:\n  w\n","x.halt:2: w takes one group of things")
+  s cases[cases.len]=("main:\n  w 1 2\n","x.halt:2: w takes one group of things")
+  s cases[cases.len]=("main:\n  q 1=1 \"x\"\n","x.halt:2: q only works in a .test.halt file")
+  -- things that never end
+  s cases[cases.len]=("f a::int:\n  f a\nmain:\n  f 1\n","x.halt:1: f can end up calling itself, so it needs a limit at the end of this line")
+  s cases[cases.len]=("f a::int:\n  e2 a\ne2 a::int:\n  f a\nmain:\n  f 1\n","x.halt:1: f can end up calling itself, so it needs a limit at the end of this line")
+  s cases[cases.len]=("f a::int a:\n  f a\nmain:\n  f 1\n","x.halt:1: the compiler can't know how big the limit a gets")
+  s cases[cases.len]=("main:\n  s n=5 #int\n  foreach k2 in 0..n:\n    w k2\n","x.halt:3: the compiler can't know how long this loop is. Put the most turns at the end, like: foreach k2 in 0..n 500:")
+  s cases[cases.len]=("main:\n  foreach a in 0..3:\n    s a=2000000000\n    foreach b in 0..a:\n      w b\n","x.halt:4: the compiler can't know how long this loop is. Put the most turns at the end, like: foreach b in 0..a 500:")
+  -- loops
+  s cases[cases.len]=("main:\n  s a=\"abc\" #[char,9]\n  foreach n in 0..a.len:\n    w a[n]\n","x.halt:3: don't count through an array")
+  s cases[cases.len]=("main:\n  s a=\"abc\" #[char,9]\n  foreach n in 0..a.max-1:\n    w a[n]\n","x.halt:3: don't count through an array")
+  s cases[cases.len]=("main:\n  s a=\"abc\" #[char,9]\n  w a[0..2]\n","x.halt:3: only foreach can use part")
+  s cases[cases.len]=("main:\n  foreach x in \"abc\"[1..]:\n    w x\n","x.halt:2: something is missing")
+  s cases[cases.len]=("main:\n  foreach a,b in \"abc\":\n    w a\n","x.halt:2: foreach needs one name")
+  s cases[cases.len]=("main:\n  foreachpair a in \"abc\":\n    w a\n","x.halt:2: foreachpair needs two names")
+  s cases[cases.len]=("main:\n  foreachpair a,b in 0..3:\n    w a\n","x.halt:2: foreachpair goes through an array, not numbers")
+  s cases[cases.len]=("main:\n  foreach a of \"abc\":\n    w a\n","x.halt:2: a loop is:")
+  s cases[cases.len]=("main:\n  foreach a in \"abc\" 5:\n    w a\n","x.halt:2: a loop over an array already has a limit")
+  -- names
+  s cases[cases.len]=("main:\n  w a\n","x.halt:2: a was never made")
+  s cases[cases.len]=("main:\n  s a=1 #int\n  s a=2 #int\n","x.halt:3: a was already made in this block")
+  s cases[cases.len]=("main:\n  i true:\n    s a=1 #int\n  w a\n","x.halt:4: a was never made")
+  s cases[cases.len]=("f:\n  w 1\nf:\n  w 2\nmain:\n  f\n","x.halt:3: there are two things called f")
+  s cases[cases.len]=("f a::int,a::int:\n  w a\nmain:\n  f 1,2\n","x.halt:1: there are two arguments called a")
+  s cases[cases.len]=("my-sub:\n  w 1\nmain:\n  w 1\n","x.halt:1: my-sub isn't a good name. Use letters, numbers and _")
+  s cases[cases.len]=("f a-int:\n  w a\nmain:\n  f 1\n","x.halt:1: the compiler can't know how big the limit a-int gets")
+  s cases[cases.len]=("v:\n  x::int\n  depth-int\nmain:\n  w 1\n","x.halt:3: a type only has fields, like x::int, and a subroutine has none of those")
+  s cases[cases.len]=("main:\n  s a-b=5 #int\n","x.halt:2: only a new name")
+  s cases[cases.len]=("main:\n  s aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffff=5 #int\n","x.halt:2: this name is too long")
+  s cases[cases.len]=("main:\n  s true=5 #int\n","x.halt:2: true is already part of the language")
+  s cases[cases.len]=("main:\n  foreach null in 0..3:\n    w 1\n","x.halt:2: null is already part of the language")
+  s cases[cases.len]=("f err::int:\n  w 1\nmain:\n  f 1\n","x.halt:1: err is already part of the language")
+  s cases[cases.len]=("v:\n  false::int\nmain:\n  w 1\n","x.halt:2: false is already part of the language")
+  s cases[cases.len]=("main:\n  s 1x=5 #int\n","x.halt:2: 1x isn't a good name. It can't start with a number")
+  s cases[cases.len]=("main:\n  foreach 1 in 0..3:\n    w 1\n","x.halt:2: 1 isn't a good name. It can't start with a number")
+  s cases[cases.len]=("f 2a::int:\n  w 1\nmain:\n  f 1\n","x.halt:1: 2a isn't a good name. It can't start with a number")
+  s cases[cases.len]=("f a::int,b:\n  w a\nmain:\n  f 1,2\n","x.halt:1: an argument is a name and its type, like size::int, not b")
+  -- types
+  s cases[cases.len]=("main:\n  s a=5\n","x.halt:2: a was never made. Give it a type, like: s a=0 #int")
+  s cases[cases.len]=("main:\n  s a #nope\n","x.halt:2: there is no type called nope")
+  s cases[cases.len]=("main:\n  s a #[int]\n","x.halt:2: this array needs a size, like #[int,100]")
+  s cases[cases.len]=("main:\n  s a=(1,2,3) #[int,2]\n","x.halt:2: this has 3 items but the array only fits 2")
+  s cases[cases.len]=("main:\n  s a=\"a\" #char\n","x.halt:2: this is text but needs one char. Use single quotes")
+  s cases[cases.len]=("main:\n  s a='ab' #char\n","x.halt:2: single quotes hold exactly one char. Use \" for text")
+  s cases[cases.len]=("main:\n  s a=true #bool\n  s a=\"a\"\n","x.halt:3: this is [char,1] but needs bool")
+  s cases[cases.len]=("tree:\n  kids::[tree,4,together]\nmain:\n  w 1\n","x.halt:1: tree contains itself, so its size would be endless")
+  s cases[cases.len]=("v:\n  x::int\nmain:\n  s a=(1) #v\n  w a.y\n","x.halt:5: v has no field called y")
+  s cases[cases.len]=("v:\n  x::int\nmain:\n  s a #v\n  w a\n","x.halt:5: w can't write v")
+  s cases[cases.len]=("v:\n  x::int\nmain:\n  s a,b #v\n  w a=b\n","x.halt:5: only text, numbers, chars and bools can be compared, not v with v")
+  s cases[cases.len]=("main:\n  s a,b #[int,3]\n  w a=b\n","x.halt:3: only text, numbers, chars and bools can be compared, not [int,3] with [int,3]")
+  s cases[cases.len]=("v:\n  x::int\nmain:\n  s a #[v,3]\n","x.halt:4: an array of v has to say how it's stored, like [v,100,together] or [v,100,split]")
+  s cases[cases.len]=("main:\n  s a #[int,3,split]\n","x.halt:2: only an array of a type you made can be split")
+  s cases[cases.len]=("v:\n  x::[int,2]\nmain:\n  s a #[v,3,split]\n","x.halt:4: v has an array in it, so an array of it can only be together")
+  s cases[cases.len]=("v:\n  x::int\nf a::[v,split]:\n  w a.len\nmain:\n  s a #[v,3,together]\n  f a\n","x.halt:7: this is [v,3,together] but needs [v,split]")
+  s cases[cases.len]=("v:\n  x::int\nf a::[v,4,split]:\n  w a.len\nmain:\n  s a #[v,3,split]\n  f a\n","x.halt:7: this is [v,3,split] but needs [v,4,split]")
+  s cases[cases.len]=("v:\n  x::int\nf a::v:\n  w a.x\nmain:\n  s a #[v,3,split]\n  f a[0]\n","x.halt:7: an item of a split array can't be passed as a whole. Copy it first, like: s one=dogs[0] #v")
+  s cases[cases.len]=("main:\n  s dogs=(1,2) #[int,3]\n  foreach dogs:\n    w 1\n","x.halt:3: a loop is")
+  s cases[cases.len]=("main:\n  foreach Dog:\n    w 1\n","x.halt:2: dogs was never made")
+  s cases[cases.len]=("v:\n  x::int\nmain:\n  s dogs #[v,3,split]\n  foreach Dog.y:\n    w 1\n","x.halt:5: v has no field called y")
+  s cases[cases.len]=("main:\n  s a=5 #\n","x.halt:2: a type is missing here")
+  s cases[cases.len]=("main:\n  s a #[,5]\n","x.halt:2: a type is missing here")
+  s cases[cases.len]=("main:\n  s a #int]\n","x.halt:2: there is no type called int]")
+  s cases[cases.len]=("main:\n  s a #[int,0]\n","x.halt:2: the size of an array has to be from 1")
+  s cases[cases.len]=("main:\n  w \"a\"<\"b\"\n","x.halt:2: text can only be compared with = and !=")
+  s cases[cases.len]=("main:\n  w \"a\"='a'\n","x.halt:2: this compares text with one char")
+  s cases[cases.len]=("main:\n  w (1,2)[0]\n","x.halt:2: only a variable can have a . or [ ] after it")
+  s cases[cases.len]=("main:\n  s 5=6\n","x.halt:2: this can't be set or changed")
+  s cases[cases.len]=("main:\n  w -2147483646\n","x.halt:2: 2147483646 is too big for an int")
+  s cases[cases.len]=("main:\n  w 2147483646\n","x.halt:2: 2147483646 is too big for an int")
+  -- lines
+  s cases[cases.len]=("main:\n  foreach x in 0..3\n","x.halt:2: a loop needs a : at the end and lines inside it")
+  s cases[cases.len]=("main:\n  w \"abc\n","x.halt:2: this quote is never closed")
+  s cases[cases.len]=("main:\n  w (1+2\n","x.halt:2: this ( is never closed")
+  s cases[cases.len]=("main:\n  s a=1 + 2 #int\n","x.halt:2: a set is")
+  s cases[cases.len]=("main:\n  w 1+\n","x.halt:2: something is missing at the end of \"1+\"")
+  s cases[cases.len]=("main:\n  w  1\n","x.halt:2: there is an extra space here")
+  s cases[cases.len]=("main:\n  s a=true #bool\n  w a@y@a\n","x.halt:3: I don't understand \"@y@a\" in \"a@y@a\"")
+  s cases[cases.len]=("main:\n  s a=true #bool\n  w a@x@\n","x.halt:3: something is missing at the end of \"a@x@\"")
+  s cases[cases.len]=("main:\n w 1\n","x.halt:2: every indent is 2 spaces")
+  s cases[cases.len]=("main:\n  w 1\n   w 2\n","x.halt:3: every indent is 2 spaces")
+  s cases[cases.len]=("main:\n    w 1\n","x.halt:2: this is indented too far")
+  s cases[cases.len]=("  w 1\n","x.halt:1: this is indented under nothing")
+  s cases[cases.len]=("main:\n\tw 1\n","x.halt:2: tabs don't work")
+  s cases[cases.len]=("main:\n  w \"a\tb\"\n","x.halt:2: tabs don't work")
+  s cases[cases.len]=("main\n  w 1\n","x.halt:1: this has lines inside it, so it needs a : at the end")
+  s cases[cases.len]=("main:\nf:\n  w 1\n","x.halt:1: there is nothing inside this")
+  s cases[cases.len]=("w 1\n","x.halt:1: only types and subroutines go here")
+  -- blocks and main
+  s cases[cases.len]=("main:\n  w 1\n  e w 2\n","x.halt:3: this isn't right after an i")
+  s cases[cases.len]=("main:\n  ei true:\n    w 2\n","x.halt:2: this isn't right after an i")
+  s cases[cases.len]=("main:\n  i true:\n    w 1\n  e:\n    w 2\n","x.halt:4: the code for e goes on the same line, like: e w \"no\"")
+  s cases[cases.len]=("main:\n  w 1:\n    w 2\n","x.halt:2: only i, ei, e, foreach and foreachpair can have lines inside them")
+  s cases[cases.len]=("main:\n  i true\n","x.halt:2: i needs a : at the end")
+  s cases[cases.len]=("f:\n  w 1\n","x.halt:1: there is no main")
+  s cases[cases.len]=("main a::[char]:\n  w 1\n","x.halt:1: main can't take")
+  s cases[cases.len]=("main a::[int,3]:\n  w 1\n","x.halt:1: main can't take")
+  s cases[cases.len]=("main a::[[char,3],2],b::int:\n  w 1\n","x.halt:1: a takes every word that's left, so it has to go last")
+  s cases[cases.len]=("main a::int 5:\n  w 1\n","x.halt:1: main can't have a limit")
+  foreach one in cases:
+    s start #[char,300]
+    s state #compiler
+    s state.fileName="x.halt",state.source=one.program
+    setUp state
+    readLines state
+    compileLines state
+    foreach letter in state.error[0..one.error.len]:
+      s start[start.len]=letter
+    q start=one.error one.program,"should say ",one.error,", but it says ",state.error
+
+takenNames:
+  s words=("w","r","y","j","z","k","g","d","h","m","c","s","i","q","HALT","cls","int","null","foreach") #[[char,10],30]
+  foreach word in words:
+    s text,wanted #[char,200]
+    concat text,word
+    concat text," a::int:\n  s a=1\nmain:\n  HALT\n"
+    s state #compiler
+    s state.fileName="x.halt",state.source=text
+    setUp state
+    readLines state
+    compileLines state
+    concat wanted,"x.halt:1: "
+    concat wanted,word
+    concat wanted," is already part of the language\n    "
+    concat wanted,word
+    concat wanted," a::int:\n"
+    q state.error=wanted word," should be taken, but it says ",state.error
+
+longLine:
+  s state #compiler
+  s text="main:\n  w \"" #[char,2000]
+  s start #[char,60]
+  foreach n in 0..1200:
+    s text[text.len]='a'
+  concat text,"\"\n"
+  s state.fileName="x.halt",state.source=text
+  setUp state
+  readLines state
+  compileLines state
+  foreach letter in state.error[0..22]:
+    s start[start.len]=letter
+  q start="x.halt:2: this line is" "a line that's too long: ",start
+
+acceptedPrograms:
+  s programs #[[char,300],20]
+  s programs[programs.len]="main:\n  w 1\n"
+  s programs[programs.len]="-- a note\n\nmain:   \n\n  w 1   -- another\n\n"
+  s programs[programs.len]="main:\n  w 1"
+  s programs[programs.len]="main a::int,b::float,c2::char,d2::bool,e2::[char,9],f::[[char,9],3]:\n  w a\n"
+  s programs[programs.len]="p a::int:\n  w a\nmain:\n  p 1\n"
+  s programs[programs.len]="main:\n  s w,r,y,j,z,k,g,d,h,m,c,q=1 #int\n"
+  s programs[programs.len]="main:\n  w \"\\\"\\\\\\n\\t\",'\\''\n"
+  s programs[programs.len]="main:\n  w 1,2.5,'a',true,\"text\",null,err\n"
+  s programs[programs.len]="main:\n  s a,b=(1,2) #[int,5]\n"
+  foreach text in programs:
+    s state #compiler
+    s state.fileName="x.halt",state.source=text
+    setUp state
+    readLines state
+    compileLines state
+    q state.error="" text,"should build, but it says ",state.error
+
+markedFile:
+  s state #compiler
+  -- three bytes that some editors put at the start
+  s state.fileName="x.halt",state.source=(239#char,187#char,191#char)
+  concat state.source,"main:\n  w 1\n"
+  setUp state
+  readLines state
+  compileLines state
+  q state.error=""&state.lines.len=2 "it should build, but it says: ",state.error
+
+emptyFile:
+  s programs=("","\n\n","-- a note\n","v:\n  x::int\n") #[[char,20],4]
+  foreach text in programs:
+    s state #compiler
+    s state.fileName="x.halt",state.source=text
+    setUp state
+    readLines state
+    compileLines state
+    q state.error[7]='1' text,"should fail in line 1, but it says ",state.error
+
+mostArguments:
+  -- 50 arguments fit, and 51 don't
+  foreach extra in 0..2:
+    s state #compiler
+    s wrong=extra=1 #bool
+    s state.fileName="x.halt",state.source="f "
+    foreach number in 0..50+extra:
+      s:number>0 state.source[state.source.len]=','
+      concat state.source,"a"
+      s state.source[state.source.len]=(number/10)#char,state.source[state.source.len]=(number%10)#char
+      concat state.source,"::int"
+    concat state.source,":\n  w a00\nmain:\n  w 1\n"
+    setUp state
+    readLines state
+    compileLines state
+    q (state.error!="")=wrong 50+extra," arguments: ",state.error
+
+deepBlocks:
+  s state #compiler
+  s state.fileName="x.halt",state.source="main:\n"
+  foreach depth in 1..42:
+    foreach space in 0..depth:
+      concat state.source,"  "
+    i depth<41:
+      concat state.source,"i true:\n"
+    e concat state.source,"w 1\n"
+  setUp state
+  readLines state
+  compileLines state
+  q state.error=""&state.lines.len=42 "40 ifs inside each other: ",state.lines.len,' ',state.error
+
+damagedPrograms:
+  s program="v:\n  x::int\n\nf a::int,b::[v,split] 9:\n  i a>1:\n    f a-1,b\n  e s b[0].x=a*2\n\nmain:\n  s vs=((1),(2)) #[v,3,split]\n  f 3,vs\n  foreach V.x:\n    w V.x,\"ok\"\n" #[char,300]
+  -- the program without one of its letters is wrong or fine, but never a reason to give up
+  foreach missing in 0..150:
+    s state #compiler
+    s at=0 #int
+    s start #[char,40]
+    s state.fileName="x.halt"
+    foreach letter in program:
+      s:at!=missing state.source[state.source.len]=letter
+      s at=at+1
+    setUp state
+    readLines state
+    compileLines state
+    foreach letter in state.error[9..36]:
+      s start[start.len]=letter
+    q start!="the compiler made a mistake" "without letter ",missing,": ",state.error
+    q state.error!=""|state.file.len>1000 "without letter ",missing," there's no error and no program"
+
+-- ---------- parts of the compiler ----------
+
+readingText:
+  s state #compiler
+  s parts #[[char,1000],500]
+  s text #[char,1000]
+  s end,count,place #int
+  s yes,no,isTest #bool
+  addNumber text,0
+  addNumber text,-15
+  addNumber text,2147483645
+  q text="0-152147483645" "numbers as text: ",text
+  lower "ReadFILE 1",text
+  q text="readfile 1" "small letters: ",text
+  findNameEnd "abc1_x+2",0,end
+  countSpaces "    x y",count
+  q end=6&count=4 "a name ends at ",end,", and there are this many spaces: ",count
+  findNameEnd "+a",0,end
+  countSpaces "",count
+  q end=0&count=0 "no name and no spaces: ",end,' ',count
+  isName 'g',yes
+  isName '-',no
+  q yes&no=false "g can be in a name, and - can't"
+  splitText state,"a,b(1,2),\"x,y\",[3,4]",',',parts
+  q parts.len=4&parts[1]="b(1,2)"&parts[2]="\"x,y\"" "brackets and quotes stay together: ",parts.len
+  findSign state,"a[0..1]..b","..",place
+  findSign state,"a[0..1]","..",end
+  q place=7&end=-1 "a sign outside brackets is at ",place,' ',end
+  nameOutput state,"a.b/prog.halt",".exe",text
+  q text="a.b/prog.exe" "the file to make: ",text
+  nameOutput state,"prog",".exe",text
+  q text="prog.exe" "without an ending: ",text
+  findProgram "a.b/prog.test.halt",text,isTest
+  q isTest&text="a.b/prog.halt" "it has the tests for ",text
+  findProgram "test.halt",text,isTest
+  q isTest=false&text="test.halt" "only a program: ",text
+
+readingLines:
+  s state #compiler
+  s state.source="a:\n  b\n  i c:\n    d\n  e x\nf:\n  g\n",state.fileName="x.halt"
+  setUp state
+  readLines state
+  checkLines state
+  q state.error="" "no error, but it says: ",state.error
+  q state.lines.len=8 "e x is two lines, so 8 in all: ",state.lines.len
+  q state.lines[0].end=6&state.lines[2].end=4 "a and the i end at ",state.lines[0].end,' ',state.lines[2].end
+  q state.lines[3].depth=2&state.lines[6].number=6 "d is this deep, and f is on this line: ",state.lines[3].depth,' ',state.lines[6].number
+
+buildingProgram:
+  s state #compiler
+  s start #[char,200]
+  s state.fileName="x.halt",state.source="unused:\n  w 1\nmain:\n  foreach n in 0..50:\n    w \"hello\\n\"\n"
+  setUp state
+  readLines state
+  compileLines state
+  q state.error="" "it should build, but it says: ",state.error
+  q state.file[0]='M'&state.file[1]='Z' "a Windows program starts with MZ"
+  q state.file.len>1000&state.file.len%512=0 "its size is ",state.file.len
+  showCosts state
+  foreach letter in state.file[0..15]:
+    s start[start.len]=letter
+  q state.error=""&start="<!doctype html>" "the page with the costs starts with ",start
+
+callLimits:
+  s state #compiler
+  s state.fileName="x.halt",state.source="fits n::int 200:\n  i n>1:\n    fits n-1\n    fits n-2\nstops n::int 60:\n  i n>1:\n    stops n-1\n    stops n-2\nmain:\n  fits 8\n  stops 8\n"
+  setUp state
+  readLines state
+  compileLines state
+  q state.error="" "it should build, but it says: ",state.error
+  q state.subs[0].isFree "fits 8 makes 67 calls, so it never gets to 200"
+  q state.subs[1].isFree=false "stops 8 makes 67 calls, so it has to stop at 60"
+
+buildingTwice:
+  s first #[char,50000]
+  foreach turn in 0..2:
+    s state #compiler
+    s state.fileName="x.halt",state.source="f a::int,b::float 9:\n  i a>1:\n    f a-1,b*2\n  e w a,b\nmain:\n  s l #[int,20]\n  foreach n in 0..20:\n    s l[n]=n*n\n  f 5,1.5\n  w l[3],\"ok\"\n"
+    setUp state
+    readLines state
+    compileLines state
+    i turn=0:
+      s first=state.file
+    q state.file.len>1000&state.file=first "the same program always gives the same bytes"
+
+buildingTests:
+  s cases #[sample,20,together]
+  s cases[cases.len]=("f a::int:\n  s a=1\n","","works:\n  s a #int\n  f a\n  q a=1 \"a\"\n")
+  s cases[cases.len]=("main:\n  HALT\n","x.test.halt:2: a check is: q condition \"what's wrong\"\n    q 1=1\n","works:\n  q 1=1\n")
+  s cases[cases.len]=("main:\n  w a\n","x.halt:2: a was never made. Give it a type, like: s a=0 #int\n    w a\n","works:\n  q 1=1 \"a\"\n")
+  s cases[cases.len]=("main:\n  HALT\n","x.test.halt:1: this is indented under nothing\n    q 1=1 \"a\"\n","  q 1=1 \"a\"\n")
+  s cases[cases.len]=("main:\n  HALT\n","x.test.halt:2: b is a test, and tests can only call subroutines of the program\n    b\n","a:\n  b\nb:\n  q 1=1 \"a\"\n")
+  s cases[cases.len]=("main:\n  HALT\n","x.test.halt:1: a is a test, so it can't have arguments\n    a n::int:\n","a n::int:\n  q n=1 \"a\"\n")
+  s cases[cases.len]=("f:\n  w 1\n","x.test.halt:1: tests don't have a main. Every subroutine in a .test.halt file runs on its own\n    main:\n","main:\n  f\n")
+  foreach one in cases:
+    s state #compiler
+    s state.fileName="x.halt",state.testName="x.test.halt",state.source=one.program
+    setUp state
+    readLines state
+    s state.firstTest=state.lines.len,state.inTest=true,state.source=one.tests
+    readLines state
+    compileLines state
+    q state.error=one.error one.tests,"should say ",one.error,", but it says ",state.error

@@ -21,11 +21,14 @@ jobs:
       url: ${{ steps.pages.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      # if Haltron finds a mistake it writes no C, so the gcc step after it fails
-      - run: ./haltron.exe haltron.halt
-      - run: gcc -O2 -s haltron.c -o haltron.exe
+      # if Haltron finds a mistake it makes no exe, so the step after it fails
+      - run: |
+          mv haltron.exe old.exe
+          ./old.exe haltron.halt
+      - run: |
+          ./haltron.exe haltron.test.halt
+          ./haltron.test.exe
       - run: ./haltron.exe docs.halt
-      - run: gcc -O2 docs.c -o docs.exe
       - run: |
           mkdir docs
           ./docs.exe | Tee-Object log.txt
