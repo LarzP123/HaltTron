@@ -2,7 +2,7 @@
 
 A small programming language with two big promises: **every program finishes**, and **nothing you write can crash**.
 
-```
+```lua
 --| a place on the screen
 spot:
 	x::int
@@ -54,7 +54,7 @@ main:
 
 `int`, `float`, `char` and `bool` are all 4 bytes. Saving one as another keeps the bytes the same:
 
-```
+```lua
 main:
 	s letter='a' #char
 	s number=letter #int
@@ -81,7 +81,7 @@ So `'7'+1` is 8. Files and the screen still use normal characters, they're chang
 
 `null` and `err` stay what they are in every type. The one to watch out for is `int` and `float`, because floats store numbers in a different way. The bytes of an int 5 are a tiny number in a float, not 5.0. Use `toFloat` and `toInt` to keep the number instead:
 
-```
+```lua
 main:
 	s count=5 #int
 	s x,y=5 #float
@@ -95,7 +95,7 @@ A number you write yourself just works, like the `y=5` above. So does math that 
 
 `main` can take arguments. They're filled in from what's typed after the program's name, so this one runs with `./hello.exe bob 3`:
 
-```
+```lua
 main name::[char,50],times::int:
 	foreach turn in 0..times 100:
 		p "hi ",name,'\n'
@@ -105,7 +105,7 @@ Numbers and text that weren't typed are `null` and empty, and a word that doesn'
 
 ## Drawing in a window
 
-```
+```lua
 main:
 	s screen #[[int,320],200]
 	window "colors",320,200
@@ -120,7 +120,7 @@ You can resize it, and F11 makes it fill the whole screen. `draw` shows at most 
 
 `held` and `mouse` are for games. This one moves a square with W, A, S, D or the mouse:
 
-```
+```lua
 main:
 	s screen #[[int,160],100]
 	s x=80,y=50,moveX,moveY #int
