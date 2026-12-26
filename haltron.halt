@@ -200,7 +200,7 @@ subroutine:
 command:
   --| its position in the list of commands
   place::int
-  name::[char,12]
+  name::[char,20]
   --| the type of each argument: 0 int, 1 float, 2 char, 3 bool, 4 text, 6 rows of ints
   types::[int,8]
   --| which arguments it changes
@@ -764,7 +764,7 @@ compiler:
   bytes::[int,256]
   --| true if a routine was added, so there could be more to add
   addedAny::bool
-  imports::[import,100,together]
+  imports::[import,160,together]
   --| the program's name and version
   info::[char,20000]
   --| which places have an address in them
@@ -2504,25 +2504,25 @@ startInfo state::compiler,name::[char],size::int,isText::int,start::int:
   s start=state.info.len
   addBytes state,state.info,size*65536,4
   addBytes state,state.info,isText,2
-  addWide state,name
+  addWide state,state.info,name
   addBytes state,state.info,0,(0-state.info.len)%4
 
 --| ends a part that startInfo started, now that its size is known
 endInfo state::compiler,start::int,size::int:
   changeBytes state,state.info,start,size*65536+state.info.len-start
 
---| adds text with 2 bytes for each char, and a 0 at the end
-addWide state::compiler,text::[char]:
+--| adds text to the end of to, with 2 bytes for each char and a 0 at the end
+addWide state::compiler,to::[char],text::[char]:
   foreach letter in text:
-    s state.info[state.info.len]=letter
-    addBytes state,state.info,0,1
-  addBytes state,state.info,0,2
+    s to[to.len]=letter
+    addBytes state,to,0,1
+  addBytes state,to,0,2
 
 --| adds one line of text about the program
 addInfo state::compiler,name::[char],text::[char]:
   s start #int
   startInfo state,name,text.len+1,1,start
-  addWide state,text
+  addWide state,state.info,text
   endInfo state,start,text.len+1
 
 --| adds the program's name and version, for its Details in Windows. place: where this part of the file goes
@@ -5210,6 +5210,9 @@ doCall state::compiler:
   i sub>=0 foreach arg in state.subs[sub].args:
       s types[types.len]=arg.type,changes[changes.len]=arg.changes
   e s types=state.commands[command].types,changes=state.commands[command].changes
+  -- it prints text or a picture
+  i name="print"&parts.len=2&state.failed=false isRows state,parts[0],yes
+    i yes s name="picture",types[0]=6
   i parts.len!=types.len&types.len=1 failBoth state,"% takes $ argument, but this has $",(name),(types.len,parts.len)
   e i parts.len!=types.len failBoth state,"% takes $ arguments, but this has $",(name),(types.len,parts.len)
   i state.isCounting s state.calls[state.at]=(sub,state.gives.len)
@@ -5254,6 +5257,19 @@ isLetter state::compiler,text::[char],yes::bool:
   s state.isCounting=false
   quietValue state,node,value
   s state.isCounting=wasCounting,yes=value.type=2|node.kind="name"&node.text="null"
+
+--| sets yes to true if this is an array of arrays
+isRows state::compiler,text::[char],yes::bool:
+  s place #int
+  s wasCounting=state.isCounting #bool
+  s value #value
+  s yes=false
+  parse state,text,place
+  i state.failed|state.nodes[place].kind="text"|state.nodes[place].kind="group" HALT
+  s state.isCounting=false
+  quietValue state,state.nodes[place],value
+  s state.isCounting=wasCounting
+  i value.type>3 s yes=state.types[value.type].kind=4&state.types[state.types[value.type].itemType].kind=4
 
 --| concat to,letter with one char: sets the spot after the last one, if there is one
 addLetter state::compiler,to::[char],letter::[char]:
@@ -7838,7 +7854,7 @@ addCommas state::compiler,number::int 5:
   s:rest<10 state.file[state.file.len]='0'
   addNumber state.file,rest
 
---| adds a number, like 1,250 or 2.5 or 3.84 × 10^9
+--| adds a number, like 1,250 or 2.5 or 3.84 Ã— 10^9
 addAbout state::compiler,number::float,zeros::int:
   s small=number #float
   s hundredths,power=zeros #int
@@ -7853,7 +7869,7 @@ addAbout state::compiler,number::float,zeros::int:
   addCommas state,hundredths/100
   i hundredths%100>0 fillIn state,state.file,".$",(""),(hundredths%100/10)
   i hundredths%10>0 fillIn state,state.file,"$",(""),(hundredths%10)
-  i power>0 fillIn state,state.file," × 10<sup>$</sup>",(""),(power)
+  i power>0 fillIn state,state.file," Ã— 10<sup>$</sup>",(""),(power)
 
 --| adds the most steps something takes. There are no half steps
 addMost state::compiler,number::float,zeros::int:
@@ -7942,7 +7958,7 @@ addMeanings state::compiler,sub::int:
       i amount.text!=amount.letter concat state.file," = <code>"
         addShown state,amount.text
         concat state.file,"</code>"
-      concat state.file," ≤ "
+      concat state.file," â‰¤ "
       addAbout state,amount.most,0
       i amount.isKnown=false concat state.file," (assumed, no bound found)"
       concat state.file,"</li>\n"
@@ -8155,7 +8171,10 @@ addRoutines state::compiler 100:
   addTextRoutines state
   addPrintRoutines state
   addFileRoutines state
+  addIdentityRoutines state
+  addServerRoutines state
   addWebRoutines state
+  addDialogRoutines state
   addCommandRoutines state
   addWindowRoutines state
   i state.addedAny addRoutines state
@@ -8448,15 +8467,106 @@ addFileRoutines state::compiler:
   -- Windows can't replace a program that's running, but it can move it. That's how the compiler can make itself again
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,592; and rsp,-16; call [GetLastError]; cmp eax,32; jne .end; mov ecx,260; lea rdx,[rsp+32]; call [GetTempPathA]; lea rcx,[rsp+32]; mov rdx,oldWord; xor r8d,r8d; lea r9,[rsp+304]; call [GetTempFileNameA]; mov rcx,nameRoom; lea rdx,[rsp+304]; mov r8d,1; call [MoveFileExA]; .end: leave; ret"
 
+--| Windows identity and group checks
+addIdentityRoutines state::compiler:
+  s yes #bool
+  routine state,"windowsAccountCommand",yes
+  -- NameSamCompatible includes the domain or computer. Never return a partial account.
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; sub rsp,48; and rsp,-16; mov rbx,[rbp+16]; mov rsi,[rbp+24]; cmp rbx,2; jb .end; mov [rbx],0; mov ecx,2; mov rdx,nameRoom; lea r8,[rsp+32]; mov [r8],1024; call [GetUserNameExA]; test al,al; je .end"
+    assemble state,"mov eax,[rsp+32]; cmp eax,[rsi+16]; jg .end; .next: mov ecx,[rbx]; cmp ecx,[rsp+32]; jge .end; movzx eax,byte [nameRoom+rcx]; call addChar; jmp .next; .end: lea rsp,[rbp-16]; pop rsi; pop rbx; leave; ret"
+  routine state,"callerInGroupCommand",yes
+  -- Never substitute the process token when a caller is missing.
+  i yes assemble state,"mov r10,[callerToken]; test r10,r10; jne near checkGroup; mov rax,[rsp+24]; mov [rax],err; ret"
+  routine state,"inGroupCommand",yes
+  i yes assemble state,"xor r10d,r10d; jmp checkGroup"
+  routine state,"checkGroup",yes
+  -- Check the enabled SIDs of the caller. Only a converted SID needs freeing.
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,704; and rsp,-16; mov [rsp+56],r10; mov rax,[rbp+32]; mov [rax],err; mov rcx,[rbp+16]; call fileName; test rax,rax; je near .end"
+    -- Reject missing characters instead of checking a shortened name.
+    assemble state,"mov rcx,[rbp+16]; cmp r8d,[rcx]; jne near .end; cmp byte [rax],83; jne .name; cmp byte [rax+1],45; jne .name"
+    assemble state,"mov rcx,rax; lea rdx,[rsp+64]; call [ConvertStringSidToSidA]; test eax,eax; je near .end; mov rdx,[rsp+64]; jmp near .check"
+    -- 68 bytes for a SID and 512 for the domain. Accept groups, aliases and well-known groups.
+    assemble state,".name: mov qword [rsp+64],0; xor ecx,ecx; mov rdx,rax; lea r8,[rsp+96]; lea r9,[rsp+72]; mov [r9],68; lea rax,[rsp+176]; mov [rsp+32],rax; lea rax,[rsp+76]; mov [rax],512; mov [rsp+40],rax; lea rax,[rsp+80]; mov [rsp+48],rax; call [LookupAccountNameA]; test eax,eax; je .end"
+    assemble state,"mov eax,[rsp+80]; cmp eax,2; je .group; cmp eax,4; je .group; cmp eax,5; jne .end; .group: lea rdx,[rsp+96]"
+    assemble state,".check: mov rcx,[rsp+56]; lea r8,[rsp+84]; call [CheckTokenMembership]; test eax,eax; je .free; mov eax,[rsp+84]; mov rcx,[rbp+32]; mov [rcx],eax; .free: mov rcx,[rsp+64]; test rcx,rcx; je .end; call [LocalFree]; .end: leave; ret"
+
+--| receiving authenticated HTTPS requests
+addServerRoutines state::compiler:
+  s yes #bool
+  routine state,"httpsListenCommand",yes
+  -- One private HTTP.sys queue, URL group and server session. Require an explicit HTTPS host.
+  i yes assemble state,"push rbp; mov rbp,rsp; push rdi; sub rsp,144; and rsp,-16; mov rax,[rbp+48]; mov [rax],0; cmp [serverOn],0; jne near .done; mov rcx,[rbp+32]; call authMode; test eax,eax; je near .done; mov [serverMode],eax"
+    assemble state,"mov rcx,[rbp+16]; call fileName; test rax,rax; je near .done; mov rcx,[rbp+16]; cmp r8d,[rcx]; jne near .done; cmp r8d,10; jl near .done; cmp [rax],1886680168; jne near .done; cmp [rax+4],791624307; jne near .done; cmp byte [rax+8],43; je near .done; cmp byte [rax+8],42; je near .done; cmp byte [rax+r8-1],47; jne near .done; mov rdi,serverPrefix; call wideText"
+    assemble state,"mov ecx,2; mov edx,1; xor r8d,r8d; call [HttpInitialize]; test eax,eax; jne near .done; mov [serverOn],1; mov ecx,2; mov rdx,serverSession; xor r8d,r8d; call [HttpCreateServerSession]; test eax,eax; jne near .failed"
+    assemble state,"mov rcx,[serverSession]; mov rdx,urlGroup; xor r8d,r8d; call [HttpCreateUrlGroup]; test eax,eax; jne near .failed; mov ecx,2; xor edx,edx; xor r8d,r8d; xor r9d,r9d; mov rax,serverQueue; mov [rsp+32],rax; call [HttpCreateRequestQueue]; test eax,eax; jne near .failed"
+    -- HTTP_SERVER_AUTHENTICATION_INFO, then HTTP_BINDING_INFO. Register the URL last.
+    assemble state,"lea r8,[rsp+48]; mov eax,64; .zero: sub eax,8; mov qword [r8+rax],0; jne .zero; mov [r8],1; mov eax,[serverMode]; mov [r8+4],eax; mov byte [r8+10],1; mov rcx,[urlGroup]; xor edx,edx; mov r9d,64; call [HttpSetUrlGroupProperty]; test eax,eax; jne .failed"
+    assemble state,"mov rcx,[urlGroup]; mov edx,7; lea r8,[rsp+48]; mov qword [r8],1; mov rax,[serverQueue]; mov [r8+8],rax; mov r9d,16; call [HttpSetUrlGroupProperty]; test eax,eax; jne .failed; mov rcx,[urlGroup]; mov rdx,serverPrefix; xor r8d,r8d; xor r9d,r9d; call [HttpAddUrlToUrlGroup]; test eax,eax; jne .failed; mov rax,[rbp+48]; mov [rax],1; jmp .done; .failed: call httpsCloseCommand; .done: mov rdi,[rbp-8]; leave; ret"
+  routine state,"dropCaller",yes
+  i yes assemble state,"mov qword [requestId],0; mov rcx,[callerToken]; test rcx,rcx; je .done; mov qword [callerToken],0; jmp closeCaller; .done: ret"
+  routine state,"closeCaller",yes
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; call [CloseHandle]; leave; ret"
+  routine state,"httpsCloseCommand",yes
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; call dropCaller; cmp [serverOn],0; je near .end; mov rcx,[urlGroup]; test rcx,rcx; je .queue; call [HttpCloseUrlGroup]; mov qword [urlGroup],0; .queue: mov rcx,[serverQueue]; test rcx,rcx; je .session; call [HttpCloseRequestQueue]; mov qword [serverQueue],0"
+    assemble state,".session: mov rcx,[serverSession]; test rcx,rcx; je .stop; call [HttpCloseServerSession]; mov qword [serverSession],0; .stop: mov ecx,1; xor edx,edx; call [HttpTerminate]; mov [serverOn],0; .end: leave; ret"
+  routine state,"queueWait",yes
+  -- eax is the HTTP API result, r8d the timeout. Drain cancelled I/O before reusing its buffers.
+  i yes assemble state,"cmp eax,997; je .pending; ret; .pending: push rbp; mov rbp,rsp; sub rsp,64; and rsp,-16; mov r9d,r8d; mov rcx,[serverQueue]; mov rdx,serverOver; lea r8,[rsp+48]; mov qword [rsp+32],0; call [GetOverlappedResultEx]; test eax,eax; jne .ok"
+    assemble state,"call [GetLastError]; cmp eax,258; jne .done; mov rcx,[serverQueue]; mov rdx,serverOver; call [CancelIoEx]; mov rcx,[serverQueue]; mov rdx,serverOver; lea r8,[rsp+48]; mov r9d,1; call [GetOverlappedResult]; test eax,eax; jne .ok; mov eax,258; jmp .done; .ok: xor eax,eax; .done: leave; ret"
+  routine state,"clearOver",yes
+  i yes assemble state,"mov rax,serverOver; mov qword [rax],0; mov qword [rax+8],0; mov qword [rax+16],0; mov qword [rax+24],0; ret"
+  routine state,"httpsGetCommand",yes
+  -- One HTTP_REQUEST_V2 per call. Keep the request ID and Windows token only until the reply.
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,80; and rsp,-16; mov r12,[rbp+48]; mov [r12],err; mov rbx,[rbp+32]; mov rsi,[rbp+40]; cmp rbx,2; jb near .end; mov [rbx],0; cmp [serverOn],0; je near .end; mov rax,[requestId]; test rax,rax; je .waiting; mov ecx,403; xor edx,edx; call sendReply; jmp near .end; .waiting: mov rax,[rbp+16]; mov edi,[rax]; cmp edi,60000; ja near .end"
+    assemble state,"call clearOver; mov rcx,[serverQueue]; xor edx,edx; xor r8d,r8d; mov r9,serverRequest; mov qword [rsp+32],65536; mov qword [rsp+40],0; mov rax,serverOver; mov [rsp+48],rax; call [HttpReceiveHttpRequest]; mov r8d,edi; call queueWait; cmp eax,258; je near .idle; cmp eax,234; jne .received; mov rax,serverRequest; mov rdx,[rax+16]; mov rcx,[serverQueue]; xor r8d,r8d; call [HttpCancelHttpRequest]; jmp near .end; .received: test eax,eax; jne near .end"
+    -- Only trust HTTP.sys authentication metadata. Never take an identity from request headers.
+    assemble state,"mov rdi,serverRequest; mov rax,[rdi+16]; mov [requestId],rax; mov ecx,[rdi+848]; and ecx,65535; mov rdx,[rdi+856]; .info: dec ecx; js near .challenge; cmp [rdx],0; je .auth; add rdx,16; jmp .info"
+    assemble state,".auth: cmp [rdx+4],24; jb near .challenge; mov rax,[rdx+8]; cmp [rax],0; jne near .challenge; mov rcx,[rax+16]; test rcx,rcx; je near .challenge; mov [callerToken],rcx; cmp [rax+12],5; je .tls; cmp [serverMode],8; jne near .deny; cmp [rax+12],4; jne near .deny"
+    assemble state,".tls: mov rax,[rdi+840]; test rax,rax; je near .deny; cmp [rdi+36],3; jne .method; mov edx,[rdi+40]; shr edx,16; cmp edx,[rsi+16]; jg .long; mov rdi,[rdi+56]; .copy: dec edx; js .ready; movzx eax,byte [rdi]; inc rdi; call addChar; jmp .copy; .ready: mov [r12],1; jmp .end"
+    assemble state,".method: mov ecx,405; jmp .reject; .long: mov ecx,414; jmp .reject; .deny: mov ecx,403; jmp .reject; .challenge: mov ecx,401; .reject: xor edx,edx; call sendReply; test eax,eax; je .end; .idle: mov [r12],0; .end: lea rsp,[rbp-32]; pop r12; pop rdi; pop rsi; pop rbx; leave; ret"
+  routine state,"httpsReplyCommand",yes
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; mov rax,[rbp+16]; mov ecx,[rax]; mov rdx,[rbp+32]; call sendReply; mov rcx,[rbp+48]; mov [rcx],eax; leave; ret"
+  routine state,"sendReply",yes
+  -- HTTP_RESPONSE_V2 and one HTTP_DATA_CHUNK. Once called, the request can't be replied to again.
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; sub rsp,96; and rsp,-16; xor ebx,ebx; mov rax,[requestId]; test rax,rax; je near .end; cmp ecx,200; jl near .cancel; cmp ecx,599; jg near .cancel; mov rsi,serverResponse; mov eax,608; .zero: sub eax,8; mov qword [rsi+rax],0; jne .zero; mov [rsi+4],65537; mov [rsi+8],ecx; mov [rsi+56],8; mov rax,noStore; mov [rsi+64],rax; mov [rsi+248],10; mov rax,plainTextType; mov [rsi+256],rax"
+    assemble state,"cmp ecx,401; jne .body; mov [rsi+520],9; mov rax,challengeWord; mov [rsi+528],rax; .body: cmp rdx,2; jb near .send; mov ecx,[rdx]; test ecx,ecx; je .send; cmp ecx,65536; jg near .cancel; mov [rsi+536],1; lea rax,[rsi+576]; mov [rsi+544],rax; mov r8,replyBody; mov [rsi+584],r8; xor r9d,r9d"
+    assemble state,".copy: dec ecx; js .count; mov eax,[rdx+4]; add rdx,4; cmp eax,err; jge .copy; movzx eax,al; movzx eax,byte [asciiOf+rax]; mov byte [r8+r9],al; inc r9d; jmp .copy; .count: mov [rsi+592],r9d"
+    assemble state,".send: call clearOver; mov rcx,[serverQueue]; mov rdx,[requestId]; xor r8d,r8d; mov r9,rsi; mov qword [rsp+32],0; mov qword [rsp+40],0; mov qword [rsp+48],0; mov qword [rsp+56],0; mov rax,serverOver; mov [rsp+64],rax; mov qword [rsp+72],0; call [HttpSendHttpResponse]; mov r8d,10000; call queueWait; test eax,eax; jne .cancel; mov ebx,1; jmp .end"
+    assemble state,".cancel: mov rcx,[serverQueue]; mov rdx,[requestId]; xor r8d,r8d; call [HttpCancelHttpRequest]; .end: call dropCaller; mov eax,ebx; lea rsp,[rbp-16]; pop rsi; pop rbx; leave; ret"
+
 --| asking a website for something
 addWebRoutines state::compiler:
   s yes #bool
+  routine state,"authMode",yes
+  -- Return the HTTP Server API scheme bit, or zero for an unknown mode.
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,48; and rsp,-16; mov [rsp+32],rcx; call fileName; test rax,rax; je .bad; mov rcx,[rsp+32]; cmp r8d,[rcx]; jne .bad; mov rcx,nameRoom; mov rdx,kerberosWord; call sameWord; mov eax,16; je .done; mov rcx,nameRoom; mov rdx,negotiateWord; call sameWord; mov eax,8; je .done; .bad: xor eax,eax; .done: leave; ret"
+  routine state,"authRequestCommand",yes
+  -- Supply an empty headers argument and reuse the normal request and response handling.
+  i yes assemble state,"push rbp; mov rbp,rsp; mov edx,120; .tail: mov rax,[rbp+rdx]; push rax; sub edx,8; cmp edx,80; jge .tail; xor eax,eax; push rax; push rax; mov edx,72; .head: mov rax,[rbp+rdx]; push rax; sub edx,8; cmp edx,16; jge .head; mov r10,webSignIn; call askSite; leave; ret"
+  routine state,"webSignIn",yes
+  -- rcx request, rdx host, r8 mode. Keep WinHTTP's default intranet policy for Negotiate.
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,384; and rsp,-16; mov [rsp+96],rcx; mov [rsp+104],rdx; mov rcx,r8; call authMode; test eax,eax; je near .bad; mov [rsp+112],eax"
+    -- Only DNS host characters can enter the HTTP service name.
+    assemble state,"mov rcx,[rsp+104]; mov rdx,serviceName; mov [rdx],1347703880; mov byte [rdx+4],47; xor r8d,r8d; .host: movzx eax,byte [rcx]; add rcx,2; test eax,eax; je .ready; cmp r8d,253; jge near .bad; cmp eax,45; je .copy; cmp eax,46; je .copy; cmp eax,48; jb near .bad; cmp eax,57; jle .copy; mov r9d,eax; or r9d,32; cmp r9d,97; jb near .bad; cmp r9d,122; jg near .bad; .copy: mov byte [rdx+r8+5],al; inc r8d; jmp .host"
+    assemble state,".ready: test r8d,r8d; je near .bad; mov byte [rdx+r8+5],0; mov rcx,[rsp+96]; cmp [rsp+112],16; je .strict; xor edx,edx; mov r8d,16; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; call [WinHttpSetCredentials]; test eax,eax; je .none; mov eax,2; .none: leave; ret"
+    -- Disable automatic authentication before asking SSPI for Kerberos alone.
+    assemble state,".strict: mov edx,63; lea r8,[rsp+116]; mov [r8],4; mov r9d,4; call [WinHttpSetOption]; test eax,eax; je near .bad"
+    assemble state,"xor ecx,ecx; mov rdx,kerberosWord; mov r8d,2; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; mov qword [rsp+48],0; lea rax,[rsp+128]; mov [rsp+56],rax; lea rax,[rsp+160]; mov [rsp+64],rax; call [AcquireCredentialsHandleA]; test eax,eax; jne near .bad"
+    -- One outbound SSPI token. No delegation, saved credentials or access to the ticket cache.
+    assemble state,"mov [rsp+120],0; mov [rsp+176],0; mov [rsp+180],1; lea rax,[rsp+192]; mov [rsp+184],rax; mov [rsp+192],0; mov [rsp+196],2; mov qword [rsp+200],0"
+    assemble state,"lea rcx,[rsp+128]; xor edx,edx; mov r8,serviceName; mov r9d,256; mov qword [rsp+32],0; mov qword [rsp+40],16; mov qword [rsp+48],0; mov qword [rsp+56],0; lea rax,[rsp+144]; mov [rsp+64],rax; lea rax,[rsp+176]; mov [rsp+72],rax; lea rax,[rsp+168]; mov [rsp+80],rax; lea rax,[rsp+160]; mov [rsp+88],rax; call [InitializeSecurityContextA]; test eax,eax; js near .release; jne near .context"
+    assemble state,"mov rcx,[rsp+200]; mov edx,[rsp+192]; test edx,edx; je near .context; mov r8d,1073741825; mov r9,authRoom; add r9,50; lea rax,[rsp+124]; mov [rax],65536; mov [rsp+32],rax; call [CryptBinaryToStringW]; test eax,eax; je .clear"
+    assemble state,"mov rdx,authRoom; mov rcx,authPrefix; xor eax,eax; .prefix: mov r8d,[rcx+rax]; mov [rdx+rax],r8d; add eax,4; cmp eax,48; jl .prefix; mov byte [rdx+48],32; mov byte [rdx+49],0; mov rcx,[rsp+96]; mov r8d,-1; mov r9d,536870912; call [WinHttpAddRequestHeaders]; mov [rsp+120],eax"
+    assemble state,".clear: mov rcx,authRoom; mov edx,131128; .wipe: sub edx,8; mov qword [rcx+rdx],0; jne .wipe; .context: lea rcx,[rsp+144]; call [DeleteSecurityContext]; .release: mov rcx,[rsp+200]; test rcx,rcx; je .creds; call [FreeContextBuffer]; .creds: lea rcx,[rsp+128]; call [FreeCredentialsHandle]; mov eax,[rsp+120]; leave; ret; .bad: xor eax,eax; leave; ret"
   routine state,"webRequestCommand",yes
+  i yes assemble state,"xor r10d,r10d; jmp askSite"
+  routine state,"askSite",yes
   -- first copies everything it sends to memory of its own, because the answer can go in the same text
-  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,176; and rsp,-16; call flush; mov rax,[rbp+128]; mov [rax],err; mov qword [rsp+72],0; mov qword [rsp+80],0; mov qword [rsp+88],0; mov [rsp+64],0; call [GetTickCount64]; mov [rsp+160],rax"
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,176; and rsp,-16; mov [rsp+152],r10; mov [rsp+56],0; call flush; mov rax,[rbp+128]; mov [rax],err; mov qword [rsp+72],0; mov qword [rsp+80],0; mov qword [rsp+88],0; mov [rsp+64],0; call [GetTickCount64]; mov [rsp+160],rax"
     assemble state,"mov ecx,64; lea rdx,[rbp+16]; lea r9,[rbp+112]; .size: mov rax,[rdx]; cmp rax,2; jb .small; mov eax,[rax]; lea rcx,[rcx+rax*4]; .small: add rdx,16; cmp rdx,r9; jl .size; call getMemory; mov [rsp+168],rax; test rax,rax; je near .end; mov rdi,rax"
     assemble state,"mov rcx,[rbp+16]; call wideText; mov [rsp+112],rax; mov rcx,[rbp+48]; call wideText; mov [rsp+120],rax; mov rcx,[rbp+64]; call wideText; mov [rsp+128],rax; mov rcx,[rbp+80]; call wideText; mov [rsp+136],rax"
     assemble state,"mov [rsp+144],rdi; mov rcx,[rbp+96]; cmp rcx,2; jb .copied; mov edx,[rcx]; .copy: dec edx; js .copied; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .copy; movzx eax,al; movzx eax,byte [asciiOf+rax]; mov byte [rdi],al; inc rdi; jmp .copy; .copied: sub rdi,[rsp+144]"
+    assemble state,"mov ebx,8388608; mov rax,[rsp+152]; test rax,rax; je .scheme; mov rcx,[rbp+48]; call fileName; test rax,rax; je near .end; mov rcx,[rbp+48]; cmp r8d,[rcx]; jne near .end; jmp near .way; .scheme:"
     -- "http" and "https" as numbers. The other number tells Windows to use https
     assemble state,"mov rcx,[rbp+32]; call fileName; test rax,rax; je near .odd; cmp [nameRoom],1886680168; jne near .odd; xor ebx,ebx; cmp byte [nameRoom+4],0; je .way; mov ebx,8388608; cmp byte [nameRoom+4],115; jne near .odd; cmp byte [nameRoom+5],0; je .way; .odd: cmp [saidWay],0; jne near .end; mov [saidWay],1; mov rcx,wayWords; call printError; jmp near .end"
     -- the number after a : in the site. 0 is the normal one
@@ -8465,9 +8575,13 @@ addWebRoutines state::compiler:
     -- it never goes on to another address by itself, because Windows would send the headers there too
     assemble state,"mov rcx,[rsp+72]; mov edx,88; lea r8,[rsp+104]; mov [r8],0; mov r9d,4; call [WinHttpSetOption]; test eax,eax; je near .end"
     assemble state,"mov rcx,[rsp+72]; mov rdx,[rsp+120]; mov r8d,[rsp+96]; xor r9d,r9d; call [WinHttpConnect]; mov [rsp+80],rax; test rax,rax; je near .end; mov rcx,rax; mov rdx,[rsp+112]; mov r8,[rsp+128]; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; mov [rsp+48],rbx; call [WinHttpOpenRequest]; mov [rsp+88],rax; test rax,rax; je near .end"
+    assemble state,"mov rax,[rsp+152]; test rax,rax; je .headers; mov rcx,[rsp+88]; mov rdx,[rsp+120]; mov r8,[rbp+32]; call rax; test eax,eax; je near .end; mov [rsp+56],eax; jmp .send; .headers:"
     assemble state,"mov rdx,[rsp+136]; cmp byte [rdx],0; je .send; mov rcx,[rsp+88]; mov r8d,-1; mov r9d,-1610612736; call [WinHttpAddRequestHeaders]; test eax,eax; je near .end"
-    assemble state,".send: mov rcx,[rsp+88]; xor edx,edx; xor r8d,r8d; mov r9,[rsp+144]; mov [rsp+32],rdi; mov [rsp+40],rdi; mov qword [rsp+48],0; call [WinHttpSendRequest]; test eax,eax; je near .end; mov rcx,[rsp+88]; xor edx,edx; call [WinHttpReceiveResponse]; test eax,eax; je near .end"
+    assemble state,".send: mov rcx,[rsp+88]; xor edx,edx; xor r8d,r8d; mov r9,[rsp+144]; mov [rsp+32],rdi; mov [rsp+40],rdi; mov qword [rsp+48],0; call [WinHttpSendRequest]; test eax,eax; je .failed; mov rcx,[rsp+88]; xor edx,edx; call [WinHttpReceiveResponse]; test eax,eax; jne .status; .failed: cmp [rsp+56],2; jl near .end; call [GetLastError]; cmp eax,12032; je near .again; jmp near .end; .status:"
     assemble state,"mov rcx,[rsp+88]; mov edx,536870931; xor r8d,r8d; lea r9,[rsp+100]; lea rax,[rsp+104]; mov [rax],4; mov [rsp+32],rax; mov qword [rsp+40],0; call [WinHttpQueryHeaders]; test eax,eax; je near .end"
+    -- Negotiate can need a challenge and a resend. Limit both the retries and elapsed time.
+    assemble state,"cmp [rsp+100],401; jne near .answer; cmp [rsp+56],2; jne near .answer; mov rcx,[rsp+88]; lea rdx,[rsp+104]; lea r8,[rsp+108]; lea r9,[rsp+60]; call [WinHttpQueryAuthSchemes]; test eax,eax; je near .answer; mov eax,[rsp+104]; and eax,16; je near .answer; cmp [rsp+60],0; jne near .answer; mov rcx,[rsp+88]; xor edx,edx; mov r8d,16; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; call [WinHttpSetCredentials]; test eax,eax; je near .end"
+    assemble state,".again: cmp [rsp+56],5; jge near .end; inc [rsp+56]; call [GetTickCount64]; sub rax,[rsp+160]; cmp rax,60000; jl near .send; jmp near .end; .answer:"
     -- Windows line ends become one char, like in readFile. It stops when the text is full or after a minute
     assemble state,"mov rbx,[rbp+112]; mov rsi,[rbp+120]; cmp rbx,2; jb near .done; mov [rbx],0; xor r12d,r12d; .read: mov ecx,[rbx]; cmp ecx,[rsi+16]; jge near .done; call [GetTickCount64]; sub rax,[rsp+160]; cmp rax,60000; jg near .end"
     assemble state,"mov rcx,[rsp+88]; lea rdx,[rsp+104]; call [WinHttpQueryDataAvailable]; test eax,eax; je near .end; mov r8d,[rsp+104]; test r8d,r8d; je near .last; mov eax,8192; cmp r8d,eax; cmovg r8d,eax; mov rcx,[rsp+88]; mov rdx,webRoom; lea r9,[rsp+104]; call [WinHttpReadData]; test eax,eax; je near .end; cmp [rsp+104],0; je near .last"
@@ -8482,6 +8596,76 @@ addWebRoutines state::compiler:
   i yes assemble state,"mov rax,rdi; cmp rcx,2; jb .done; mov edx,[rcx]; .next: dec edx; js .done; mov r8d,[rcx+4]; add rcx,4; cmp r8d,err; jge .next; movzx r8d,r8b; movzx r8d,byte [asciiOf+r8]; cmp r8d,10; jne .plain; mov [rdi],13; add rdi,2; .plain: mov [rdi],r8d; add rdi,2; jmp .next; .done: mov [rdi],0; add rdi,2; ret"
   routine state,"closeWeb",yes
   i yes assemble state,"test rcx,rcx; je .end; push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; call [WinHttpCloseHandle]; leave; .end: ret"
+
+--| the print window and the save window
+addDialogRoutines state::compiler:
+  s yes #bool
+  routine state,"dialogOwner",yes
+  -- gets ready for a window from Windows. rax: what it goes in front of, the program's own window or the terminal
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; call flush; call [SetProcessDPIAware]; mov rax,[win]; test rax,rax; jne .end; call [GetConsoleWindow]; .end: leave; ret"
+  routine state,"selectPathCommand",yes
+  -- at rsp+64: what Windows wants to know about the window. The big number says to ask before it picks a file that's there
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,272; and rsp,-16; mov rbx,[rbp+32]; mov rsi,[rbp+40]; mov rcx,[rbp+16]; call fileName; test rax,rax; jne .named; mov byte [nameRoom],0; .named: cmp rbx,2; jb .first; mov [rbx],0"
+    assemble state,".first: call dialogOwner; lea rdx,[rsp+64]; mov ecx,24; .clear: mov qword [rdx+rcx*8-8],0; dec ecx; jne .clear; mov [rdx],152; mov [rdx+8],rax; mov rax,filesWords; mov [rdx+24],rax; mov [rdx+44],1; mov rax,pickRoom; mov [rdx+48],rax; mov [rdx+56],1024; mov [rdx+96],526350"
+    -- edi: 1 if the name has a folder, r12: what's after its last dot, for names that get typed without an ending
+    assemble state,"xor edi,edi; xor r12d,r12d; mov rcx,nameRoom; .look: movzx eax,byte [rcx]; inc rcx; test eax,eax; je .looked; cmp eax,46; jne .sign; mov r12,rcx; .sign: cmp eax,47; je .folder; cmp eax,92; jne .look; .folder: mov edi,1; xor r12d,r12d; jmp .look"
+    assemble state,".looked: test r12,r12; je .name; xor ecx,ecx; xor edx,edx; mov r8,r12; mov r9d,-1; lea rax,[rsp+216]; mov [rsp+32],rax; mov [rsp+40],16; call [MultiByteToWideChar]; cmp eax,1; jle .name; lea rax,[rsp+216]; mov [rsp+168],rax"
+    assemble state,".name: xor ecx,ecx; xor edx,edx; mov r8,nameRoom; mov r9d,-1; mov rax,pickRoom; mov [rsp+32],rax; mov [rsp+40],1024; call [MultiByteToWideChar]; test edi,edi; je .ask"
+    -- the window wants the folder and the name apart
+    assemble state,"mov rcx,pickRoom; mov edx,1024; mov r8,folderRoom; lea r9,[rsp+248]; call [GetFullPathNameW]; lea ecx,[rax-1]; cmp ecx,1022; ja .ask; mov rax,folderRoom; mov [rsp+144],rax; mov rdx,pickRoom; mov byte [rdx],0; mov byte [rdx+1],0; mov rcx,[rsp+248]; test rcx,rcx; je .ask; mov r8,rcx"
+    assemble state,".copy: movzx eax,byte [rcx]; mov byte [rdx],al; movzx r9d,byte [rcx+1]; mov byte [rdx+1],r9b; add rcx,2; add rdx,2; or eax,r9d; jne .copy; mov byte [r8],0; mov byte [r8+1],0"
+    -- 12290 is a name that no file can have. Then it opens without one
+    assemble state,".ask: lea rcx,[rsp+64]; call [GetSaveFileNameW]; test eax,eax; jne .picked; call [CommDlgExtendedError]; cmp eax,12290; jne near .end; cmp byte [pickRoom],0; je near .end; mov byte [pickRoom],0; mov byte [pickRoom+1],0; jmp .ask"
+    -- letters that writeFile can't use become ?, which no file has. A path that's cut off would be another file, so it has to fit
+    assemble state,".picked: cmp rbx,2; jb .end; xor ecx,ecx; mov edx,1024; mov r8,pickRoom; mov r9d,-1; mov rax,nameRoom; mov [rsp+32],rax; mov [rsp+40],1024; mov qword [rsp+48],0; mov qword [rsp+56],0; call [WideCharToMultiByte]; lea ecx,[rax-1]; cmp ecx,[rsi+16]; ja .end"
+    assemble state,"mov r8,nameRoom; .next: movzx eax,byte [r8]; test eax,eax; je .end; call addChar; inc r8; jmp .next; .end: lea rsp,[rbp-32]; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret"
+  routine state,"printCommand",yes
+  -- first copies the text to Windows chars, with spaces for tabs. rsi: what's left of it, rdi: its end
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; push r13; push r14; sub rsp,272; and rsp,-16; mov rax,[rbp+32]; mov [rax],0; mov rcx,[rbp+16]; cmp rcx,2; jb near .end; mov edx,[rcx]; test edx,edx; jle near .end; movsxd rbx,edx; add rbx,16"
+    assemble state,".tabs: dec edx; js .counted; mov eax,[rcx+rdx*4+4]; cmp eax,err; jge .tabs; movzx eax,al; cmp byte [asciiOf+rax],9; jne .tabs; add rbx,7; jmp .tabs; .counted: lea rcx,[rbx+rbx*2]; call getMemory; mov [rsp+120],rax; test rax,rax; je near .end"
+    assemble state,"mov rdi,rax; lea rsi,[rax+rbx]; mov rcx,[rbp+16]; mov edx,[rcx]; xor r8d,r8d; .next: dec edx; js .made; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .next; movzx eax,al; movzx eax,byte [asciiOf+rax]; cmp eax,13; je .next; cmp eax,9; je .tab; cmp eax,10; jne .sign; mov r8d,-1"
+    assemble state,".sign: mov byte [rdi],al; inc rdi; inc r8d; jmp .next; .tab: mov byte [rdi],32; inc rdi; inc r8d; mov eax,r8d; and eax,7; jne .tab; jmp .next; .made: mov r8,[rsp+120]; sub rdi,r8; je near .free; mov [rsp+32],rsi; mov [rsp+40],edi; mov ecx,65001; xor edx,edx; mov r9d,edi; call [MultiByteToWideChar]"
+    assemble state,"test eax,eax; jle near .free; lea rdi,[rsi+rax*2]; call openPrinter; test eax,eax; je near .free; mov rbx,[printBox+32]"
+    -- a font where every letter is as wide, 10 points high
+    assemble state,"mov edx,90; call printerSize; imul eax,eax,10; xor edx,edx; mov ecx,72; div ecx; neg eax; mov ecx,eax; xor edx,edx; xor r8d,r8d; xor r9d,r9d; mov [rsp+32],400; mov [rsp+40],0; mov [rsp+48],0; mov [rsp+56],0; mov [rsp+64],1; mov [rsp+72],0; mov [rsp+80],0; mov [rsp+88],0; mov [rsp+96],49; mov rax,fontWord; mov [rsp+104],rax; call [CreateFontA]"
+    assemble state,"mov [rsp+128],rax; mov rcx,rbx; mov rdx,rax; call [SelectObject]; mov rcx,rbx; lea rdx,[rsp+160]; call [GetTextMetricsA]; mov ecx,1; mov eax,[rsp+160]; add eax,[rsp+176]; cmp eax,ecx; cmovl eax,ecx; mov [rsp+152],eax; mov eax,[rsp+180]; cmp eax,ecx; cmovl eax,ecx; mov [rsp+180],eax"
+    -- a tenth of the page stays empty on each side. The printer counts from where it can print, not from the edge
+    assemble state,"mov edx,110; call printerSize; mov ecx,[rsp+180]; call fitPage; mov [rsp+144],eax; mov r12d,edx; mov edx,112; call printerSize; sub r12d,eax; mov [rsp+136],r12d; mov edx,111; call printerSize; mov ecx,[rsp+152]; call fitPage; mov [rsp+148],eax; mov r12d,edx; mov edx,113; call printerSize; sub r12d,eax; mov [rsp+140],r12d"
+    assemble state,".page: mov rcx,rbx; call [StartPage]; test eax,eax; jle near .bad; mov [rsp+156],0"
+    -- a line ends at \n, or at its last space if it's too long. ecx: how many letters fit, r8d: the last space
+    assemble state,".line: xor ecx,ecx; xor r8d,r8d; .look: lea rdx,[rsi+rcx*2]; cmp rdx,rdi; jge .whole; mov eax,[rdx]; and eax,65535; cmp eax,10; je .cut; cmp ecx,[rsp+144]; je .full; cmp eax,32; jne .more; mov r8d,ecx; .more: inc ecx; jmp .look"
+    assemble state,".full: cmp eax,32; je .cut; test r8d,r8d; je .whole; mov ecx,r8d; .cut: lea r14,[rsi+rcx*2+2]; jmp .show; .whole: lea r14,[rsi+rcx*2]; .show: test ecx,ecx; je .shown; mov [rsp+32],ecx; mov rcx,rbx; mov edx,[rsp+136]; mov r8d,[rsp+156]; mov eax,[rsp+152]; imul r8d,eax; add r8d,[rsp+140]; mov r9,rsi; call [TextOutW]"
+    assemble state,".shown: mov rsi,r14; mov eax,[rsp+156]; inc eax; mov [rsp+156],eax; cmp rsi,rdi; jge .last; cmp eax,[rsp+148]; jl near .line; mov rcx,rbx; call [EndPage]; test eax,eax; jg near .page; .bad: xor edx,edx; jmp .close; .last: mov rcx,rbx; call [EndPage]; xor edx,edx; test eax,eax; jle .close; mov edx,1"
+    assemble state,".close: call closePrinter; mov rcx,[rbp+32]; mov [rcx],eax; mov rcx,[rsp+128]; call [DeleteObject]; .free: mov rcx,[rsp+120]; call freeMemory; .end: lea rsp,[rbp-48]; pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret"
+  routine state,"pictureCommand",yes
+  -- print with rows of colors. r12d: how high the picture is, r13d: its longest row, r14: how far the next row is
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; push r13; push r14; sub rsp,176; and rsp,-16; mov rax,[rbp+32]; mov [rax],0; mov rbx,[rbp+16]; cmp rbx,2; jb near .end; mov r12d,[rbx]; test r12d,r12d; jle near .end; mov rdx,[rbp+24]; mov rdx,[rdx+24]; mov r14,[rdx+8]"
+    assemble state,"add rbx,4; xor r13d,r13d; mov rdx,rbx; mov ecx,r12d; .wide: mov eax,[rdx]; cmp eax,r13d; cmovg r13d,eax; add rdx,r14; dec ecx; jne .wide; test r13d,r13d; je near .end"
+    -- each spot becomes esi by esi of them, because printers can save a small picture as a jpg and then its colors mix
+    assemble state,"mov ecx,r12d; cmp ecx,r13d; cmovl ecx,r13d; mov eax,2400; xor edx,edx; div ecx; mov ecx,1; cmp eax,ecx; cmovl eax,ecx; mov esi,eax; mov ecx,r12d; imul rcx,r13; imul rcx,rsi; imul rcx,rsi; shl rcx,2; call getMemory; mov [rsp+168],rax; test rax,rax; je near .end; mov rdi,rax; mov edx,r12d"
+    assemble state,".row: mov r8d,[rbx]; xor ecx,ecx; .pixel: mov eax,-1; cmp ecx,r8d; jge .color; mov eax,[rbx+rcx*4+4]; cmp eax,err; jl .color; mov eax,-1; .color: and eax,16777215; mov r9d,esi; .wider: mov [rdi],eax; add rdi,4; dec r9d; jne .wider; inc ecx; cmp ecx,r13d; jl .pixel; mov r10d,r13d; imul r10d,esi; mov r9d,esi; dec r9d; imul r9d,r10d; shl r10,2; mov r11,rdi; sub r11,r10"
+    assemble state,".higher: dec r9d; js .below; mov eax,[r11]; mov [rdi],eax; add r11,4; add rdi,4; jmp .higher; .below: add rbx,r14; dec edx; jne near .row; imul r12d,esi; imul r13d,esi"
+    assemble state,"call openPrinter; test eax,eax; je near .free; mov rbx,[printBox+32]; mov rcx,rbx; call [StartPage]; xor edx,edx; test eax,eax; jle near .close; mov edx,8; call printerSize; mov [rsp+152],eax; mov edx,10; call printerSize; mov [rsp+156],eax; mov edx,88; call printerSize; mov [rsp+160],eax; mov edx,90; call printerSize; mov [rsp+164],eax"
+    -- as wide as the page if it isn't too high then, or else as high as the page. An inch can have more dots one way than the other
+    assemble state,"mov esi,[rsp+152]; mov eax,esi; imul rax,r12; mov ecx,[rsp+164]; imul rax,rcx; mov ecx,[rsp+160]; imul rcx,r13; xor edx,edx; div rcx; mov edi,[rsp+156]; cmp rax,rdi; jg .high; mov edi,eax; jmp .sized; .high: mov eax,edi; imul rax,r13; mov ecx,[rsp+160]; imul rax,rcx; mov ecx,[rsp+164]; imul rcx,r12; xor edx,edx; div rcx; mov esi,eax"
+    assemble state,".sized: mov eax,1; test esi,esi; cmove esi,eax; test edi,edi; cmove edi,eax; mov rcx,rbx; mov edx,3; mov eax,4; cmp esi,r13d; cmovl edx,eax; call [SetStretchBltMode]; mov [rsp+112],40; mov [rsp+116],r13d; mov eax,r12d; neg eax; mov [rsp+120],eax; mov [rsp+124],2097153; mov qword [rsp+128],0; mov qword [rsp+136],0; mov qword [rsp+144],0"
+    assemble state,"mov rcx,rbx; mov edx,[rsp+152]; sub edx,esi; sar edx,1; mov r8d,[rsp+156]; sub r8d,edi; sar r8d,1; mov r9d,esi; mov [rsp+32],edi; mov [rsp+40],0; mov [rsp+48],0; mov [rsp+56],r13d; mov [rsp+64],r12d; mov rax,[rsp+168]; mov [rsp+72],rax; lea rax,[rsp+112]; mov [rsp+80],rax; mov [rsp+88],0; mov [rsp+96],13369376; call [StretchDIBits]"
+    assemble state,"xor edx,edx; test eax,eax; jle .close; mov rcx,rbx; call [EndPage]; xor edx,edx; test eax,eax; jle .close; mov edx,1; .close: call closePrinter; mov rcx,[rbp+32]; mov [rcx],eax; .free: mov rcx,[rsp+168]; call freeMemory; .end: lea rsp,[rbp-48]; pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret"
+  routine state,"openPrinter",yes
+  -- shows the print window and starts printing. eax is 0 if that didn't happen. The big number says that there's no
+  -- choice of pages
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; call dialogOwner; mov rdx,printBox; mov ecx,15; .clear: mov qword [rdx+rcx*8-8],0; dec ecx; jne .clear; mov [rdx],120; mov [rdx+8],rax; mov [rdx+40],262412; mov [rdx+52],1; mov rcx,rdx; call [PrintDlgA]; test eax,eax; je .end"
+    assemble state,"mov rdx,printJob; mov [rdx],40; mov rax,className; mov [rdx+8],rax; mov rcx,[printBox+32]; call [StartDocA]; test eax,eax; jg .end; xor edx,edx; call closePrinter; .end: leave; ret"
+  routine state,"closePrinter",yes
+  -- edx: 1 if every page worked. eax too, once the printer has them all
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rbx; sub rsp,32; and rsp,-16; xor ebx,ebx; mov rcx,[printBox+32]; test edx,edx; je .stop; call [EndDoc]; test eax,eax; jle .free; mov ebx,1; jmp .free; .stop: call [AbortDoc]"
+    assemble state,".free: mov rcx,[printBox+32]; call [DeleteDC]; mov rcx,[printBox+16]; call [GlobalFree]; mov rcx,[printBox+24]; call [GlobalFree]; mov eax,ebx; mov rbx,[rbp-8]; leave; ret"
+  routine state,"printerSize",yes
+  -- one of the sizes that Windows knows by number, in edx
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; mov rcx,[printBox+32]; call [GetDeviceCaps]; leave; ret"
+  routine state,"fitPage",yes
+  -- how many things of ecx dots fit in the middle of eax dots, and in edx how much stays empty before them
+  i yes assemble state,"mov r8d,eax; mov r9d,ecx; xor edx,edx; mov ecx,10; div ecx; mov r10d,eax; add eax,eax; sub r8d,eax; mov eax,r8d; xor edx,edx; div r9d; mov ecx,1; cmp eax,ecx; cmovl eax,ecx; mov edx,r10d; ret"
 
 --| the other commands
 addCommandRoutines state::compiler:
@@ -8640,10 +8824,29 @@ addRemembered state::compiler:
   space state,"testName,pool,tooShort,stackEnd,outHandle,inHandle,seed,pump,win,winPixels,winAt,nextTime,program",8
   space state,"block",16
   space state,"poolSettings",72
+  space state,"printBox",120
+  space state,"printJob",40
   space state,"out",65536
   space state,"in",65536
   space state,"typed",65536
   space state,"nameRoom",1024
+  space state,"pickRoom",2048
+  space state,"folderRoom",2048
+  space state,"serverOn,serverMode",4
+  space state,"serverSession,urlGroup,serverQueue,requestId,callerToken",8
+  space state,"serverOver",32
+  space state,"serverRequest,replyBody",65536
+  space state,"serverResponse",608
+  space state,"serverPrefix",4096
+  words state,"noStore","no-store"
+  words state,"plainTextType","text/plain"
+  words state,"challengeWord","Negotiate"
+  space state,"serviceName",272
+  space state,"authRoom",131128
+  words state,"kerberosWord","kerberos"
+  words state,"negotiateWord","negotiate"
+  table state,"authPrefix",yes
+  i yes addWide state,state.data,"Authorization: Negotiate "
   space state,"webRoom",8192
   space state,"wordRoom",416
   space state,"keys",260
@@ -8662,6 +8865,7 @@ addRemembered state::compiler:
   words state,"clearWords","[2J"
   words state,"topWords","[H"
   words state,"className","Haltron"
+  words state,"fontWord","Consolas"
   words state,"sizeWords","[a window has to be from 1 to 10000 pixels wide and high]\n"
   words state,"windowWords","[can't open a window]\n"
   words state,"drawWords","[there is no window to draw in]\n"
@@ -8676,11 +8880,13 @@ addRemembered state::compiler:
   table state,"charOf",yes
   i yes foreach char in state.bytes:
       s state.data[state.data.len]=state.bytes[char]
-  -- what websites see as the name of the program, with 2 bytes for each letter
+  -- what websites see as the name of the program
   table state,"agentWords",yes
-  i yes foreach letter in agent:
-      s state.data[state.data.len]=letter
-      addBytes state,state.data,0,1
+  i yes addWide state,state.data,agent
+  -- what the list in the save window says, and which files it shows then
+  table state,"filesWords",yes
+  i yes addWide state,state.data,"All files"
+    addWide state,state.data,"*.*"
     addBytes state,state.data,0,2
   table state,"keyNames",yes
   i yes addKey state,"left",37
@@ -8697,13 +8903,22 @@ addRemembered state::compiler:
     addKey state,"escape",27
     addBytes state,state.data,0,1
   addFrom state,"kernel32.dll","GetProcessHeap,GetModuleHandleA,HeapAlloc,HeapFree,GetStdHandle,GetFileType,WriteFile,ReadFile,CreateFileA,CloseHandle,GetLastError,GetTempPathA,GetTempFileNameA,MoveFileExA,ExitProcess,Sleep,GetConsoleMode,SetConsoleMode,QueryPerformanceCounter,QueryPerformanceFrequency"
-  addFrom state,"kernel32.dll","CreateThreadpool,SetThreadpoolStackInformation,SetThreadpoolThreadMaximum,CreateThreadpoolWork,SubmitThreadpoolWork,WaitForThreadpoolWorkCallbacks,CloseThreadpoolWork,GetActiveProcessorCount,TlsAlloc,TlsGetValue,TlsSetValue,GetTickCount64"
+  addFrom state,"kernel32.dll","CreateThreadpool,SetThreadpoolStackInformation,SetThreadpoolThreadMaximum,CreateThreadpoolWork,SubmitThreadpoolWork,WaitForThreadpoolWorkCallbacks,CloseThreadpoolWork,GetActiveProcessorCount,TlsAlloc,TlsGetValue,TlsSetValue,GetTickCount64,MultiByteToWideChar,WideCharToMultiByte,GetFullPathNameW,GlobalFree,GetConsoleWindow"
+  addFrom state,"kernel32.dll","GetOverlappedResultEx,CancelIoEx,GetOverlappedResult"
+  addFrom state,"kernel32.dll","LocalFree"
   addFrom state,"ucrtbase.dll","pow,fmod,strtod,__stdio_common_vsprintf,_configure_narrow_argv,__p___argc,__p___argv,_kbhit,_getch"
   addFrom state,"user32.dll","DestroyWindow,SystemParametersInfoA,AdjustWindowRect,CreateWindowExA,ShowWindow,SetForegroundWindow,LoadCursorA,SetProcessDPIAware,RegisterClassA,PeekMessageA,TranslateMessage,DispatchMessageA,BeginPaint,EndPaint,SetCursor,DefWindowProcA,GetClientRect,GetWindowLongA,GetWindowPlacement"
   addFrom state,"user32.dll","MonitorFromWindow,GetMonitorInfoA,SetWindowLongA,SetWindowPos,SetWindowPlacement,GetDC,ReleaseDC,VkKeyScanA,GetForegroundWindow,GetCursorPos,ClientToScreen,SetCursorPos"
-  addFrom state,"gdi32.dll","SetStretchBltMode,StretchDIBits,PatBlt"
+  addFrom state,"gdi32.dll","SetStretchBltMode,StretchDIBits,PatBlt,StartDocA,StartPage,EndPage,EndDoc,AbortDoc,DeleteDC,GetDeviceCaps,CreateFontA,SelectObject,DeleteObject,GetTextMetricsA,TextOutW"
+  addFrom state,"comdlg32.dll","PrintDlgA,GetSaveFileNameW,CommDlgExtendedError"
   addFrom state,"winmm.dll","timeBeginPeriod"
+  addFrom state,"secur32.dll","GetUserNameExA"
+  addFrom state,"secur32.dll","AcquireCredentialsHandleA,InitializeSecurityContextA,FreeContextBuffer,DeleteSecurityContext,FreeCredentialsHandle"
+  addFrom state,"crypt32.dll","CryptBinaryToStringW"
+  addFrom state,"winhttp.dll","WinHttpSetCredentials,WinHttpQueryAuthSchemes"
   addFrom state,"winhttp.dll","WinHttpOpen,WinHttpSetOption,WinHttpSetTimeouts,WinHttpConnect,WinHttpOpenRequest,WinHttpAddRequestHeaders,WinHttpSendRequest,WinHttpReceiveResponse,WinHttpQueryHeaders,WinHttpQueryDataAvailable,WinHttpReadData,WinHttpCloseHandle"
+  addFrom state,"httpapi.dll","HttpInitialize,HttpCreateServerSession,HttpCreateUrlGroup,HttpCreateRequestQueue,HttpSetUrlGroupProperty,HttpAddUrlToUrlGroup,HttpReceiveHttpRequest,HttpSendHttpResponse,HttpCancelHttpRequest,HttpCloseUrlGroup,HttpCloseRequestQueue,HttpCloseServerSession,HttpTerminate"
+  addFrom state,"advapi32.dll","LookupAccountNameA,ConvertStringSidToSidA,CheckTokenMembership"
 
 --| adds the name of a key and its number to the data
 addKey state::compiler,name::[char],number::int:
@@ -8825,6 +9040,36 @@ addLanguage state::compiler:
   --| `writeFile "a.txt",text,ok`
   --| Puts all of `text` in a file, replacing what was there. `ok` is `false` if it can't be written.
   addCommand state,"writeFile",(4,4,3),(false,false,true)
+  --| `selectPath "notes.txt",file`
+  --| Opens the Windows save window, where the person picks a place and a name for a file. The window starts with the first name, which can have a folder too, and `""` is for none. The whole path goes in `file`, for `writeFile`. Nothing is saved yet. If the person types a name without an ending, it gets the one from the first name, like `.txt`. Windows asks first if they pick a file that's already there. `file` is empty if they press Cancel, or if the path doesn't fit.
+  addCommand state,"selectPath",(4,4),(false,true)
+  --| `print page,ok`
+  --| Opens the Windows print window and prints `page`. That's text, or a picture with rows of colors like the one for `d`. Text goes on to as many pages as it needs, and lines that are too long go on in the next line. A picture gets as big as fits on one page without changing its shape, and spots without a color stay white. `ok` is `false` if the person presses Cancel, if there's nothing on the page or if it didn't work.
+  addCommand state,"print",(4,3),(false,true)
+  --| `windowsAccount account`
+  --| Writes the current Windows account as DOMAIN\\name. It's empty if Windows can't supply the name or it doesn't fit.
+  addCommand state,"windowsAccount",(4),(true)
+  --| `inGroup "DOMAIN\\Readers",member`
+  --| Checks the current Windows access token for an enabled group. Use a qualified group name or a numeric SID like "S-1-1-0". The bool is true if enabled, false if absent or disabled, and err if the lookup or check fails. This isn't a live directory query.
+  addCommand state,"inGroup",(4,3),(false,true)
+  --| `httpsListen "https://app.example.org:8443/","kerberos",ok`
+  --| Opens one Windows HTTP.sys listener with "kerberos" or "negotiate". Needs a bound TLS certificate and permission to register the URL prefix. The bool says if it opened.
+  addCommand state,"httpsListen",(4,4,3),(false,false,true)
+  --| `httpsGet 5000,target,ready`
+  --| Waits 0 to 60000 milliseconds for one request. True means an authenticated GET is waiting for a reply. The target includes the query. False means timeout or an automatically handled request, including a sign-in challenge. Errors give err.
+  addCommand state,"httpsGet",(0,4,3),(false,true,true)
+  --| `callerInGroup "DOMAIN\\Readers",allowed`
+  --| Like inGroup for the authenticated caller between a successful httpsGet and httpsReply. Without a caller it gives err.
+  addCommand state,"callerInGroup",(4,3),(false,true)
+  --| `httpsReply 200,"hello",ok`
+  --| Replies once with a status from 200 to 599 and up to 65536 characters. The bool says if it was sent. Ends the caller check even if sending fails.
+  addCommand state,"httpsReply",(0,4,3),(false,false,true)
+  --| `httpsClose`
+  --| Stops the listener and forgets any pending caller.
+  addCommand state,"httpsClose",noTypes,noChanges
+  --| `authRequest "GET","kerberos","api.example.org","/users","",answer,status`
+  --| HTTPS with the current Windows account. Use "kerberos" for Kerberos only or "negotiate" to let Windows use NTLM too. Use only trusted DNS hosts. The fifth argument is the body. Redirects aren't followed. The status is an HTTP code or err.
+  addCommand state,"authRequest",(4,4,4,4,4,4,0),(false,false,false,false,false,true,true)
   --| `webRequest "GET","https","api.site.com","/users",headers,text,answer,status`
   --| Asks a website for something. First comes what to do, like `"GET"` or `"POST"`, then `"https"` or `"http"`, the site and the endpoint. `headers` and `text` get sent along, and `""` is for none. Each header is a line, like `"X-Key: 5\nAccept: text/plain"`. A site can have a port, like `"localhost:8080"`. What it says goes in `answer`. If it doesn't all fit, the rest is left out. `status` is the site's number for how it went: 200 is good, 404 is not found, and 301 or 302 is a page that moved, which isn't followed. It's `err` if there was no answer, it got cut off or it took more than a minute.
   addCommand state,"webRequest",(4,4,4,4,4,4,4,0),(false,false,false,false,false,false,true,true)

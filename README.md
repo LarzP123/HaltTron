@@ -68,6 +68,12 @@ Most commands are one lowercase letter. They only count at the start of a line o
 | `concat name,"!"` | Adds text or one char to the end of other text. |
 | `clobber name,0,3,start` | Puts a part of some text in `start`. |
 | `startsWith` `find` | Checks how text starts, and finds text in other text. |
+| `selectPath "a.txt",file` | Opens the save window and gives the path the person picks. |
+| `print page,ok` | Opens the print window and prints some text or a picture. |
+| `windowsAccount account` | Gets the current Windows account. |
+| `inGroup group,member` | Checks the current Windows token for a group name or SID. |
+| `authRequest` | Makes an HTTPS request using Windows authentication. |
+| `httpsListen` `httpsGet` `callerInGroup` `httpsReply` `httpsClose` | Handles authenticated GET requests, one at a time. |
 | `webRequest` | Asks a website for something, with https or http. |
 | `j 1,6,roll` | A random number from 1 to 6. |
 | `z 100` | Waits 100 milliseconds. |
@@ -104,6 +110,51 @@ main:
 ```
 
 The [docs](https://larzp123.github.io/HaltTron/words.html) list every word.
+
+## Windows sign-in
+
+`windowsAccount` writes the account running the program, or empty text if the name doesn't fit or can't be read. `inGroup` checks the current Windows access token. A group change can require a fresh sign-in. Use a qualified name like `"CONTOSO\\Readers"` or a numeric SID. Only `true` grants access. A missing or disabled SID gives `false` and a failed lookup or check gives `err`.
+
+```elm
+main:
+  s account #[char,512]
+  s member #bool
+  windowsAccount account
+  inGroup "CONTOSO\\Readers",member
+  i member=true w "Welcome ",account,'\n'
+```
+
+For a trusted site, use `authRequest` with a method, sign-in mode, DNS host (optionally with a port), path, body, answer and status. It always uses HTTPS, checks the certificate and doesn't follow redirects. It doesn't expose tickets to program code. Use `"kerberos"` for Kerberos only, or `"negotiate"` to allow Windows to fall back to NTLM under its intranet sign-in policy. A site can allow anonymous access, so a successful status alone doesn't prove who signed in.
+
+```elm
+main:
+  s answer #[char,4096]
+  s status #int
+  authRequest "GET","kerberos","app.example.org:8443","/hello","",answer,status
+  w status,'\n',answer,'\n'
+```
+
+### Checking a remote caller
+
+A standalone program can use Windows HTTP.sys. The machine needs a trusted certificate bound to the HTTPS port and permission for the program's account to register the exact URL prefix. For Kerberos, the DNS name and HTTP service principal must match the server's Windows identity. The commands don't change those settings.
+
+This example handles up to ten requests or timeouts. `httpsGet` waits 0 to 60000 milliseconds per call. It returns `false` for a timeout or a request it answered itself, including a 401 sign-in challenge. It returns `err` on failure. Only `true` makes the caller available. The target includes the query string.
+
+```elm
+main:
+  s opened,ready,allowed,sent #bool
+  s target #[char,1024]
+  httpsListen "https://app.example.org:8443/","kerberos",opened
+  i opened!=true HALT
+  foreach attempt in 0..10:
+    httpsGet 5000,target,ready
+    i ready=true callerInGroup "CONTOSO\\Readers",allowed
+      i allowed=true&target="/hello" httpsReply 200,"Hello",sent
+      e httpsReply 403,"Forbidden",sent
+  httpsClose
+```
+
+`httpsListen` accepts the same two modes as the client. Use one listener and reply before reading again. `callerInGroup` checks the token Windows authenticated for this request. It gives `err` without a caller. `httpsReply` sends a status from 200 to 599 and up to 65536 characters of plain text. It releases the caller even on failure. `httpsClose` closes the listener and any outstanding request.
 
 ## Types
 
