@@ -25,6 +25,27 @@ main:
 - **There are only subroutines.** They give things back by changing what you pass them: an argument is the thing itself, not a copy.
 - **Text is an array of chars.**
 
+## Including other files
+
+Put one `include` per line before any code. For example, in `game.halt` write
+
+```halt
+include "joe.halt"
+main:
+  greet "Joe"
+```
+
+In `joe.halt` write
+
+```halt
+greet name::[char]:
+  w "Hello ",name,'\n'
+```
+
+Build with `haltron game.halt`. The result is one `game.exe`. All files share the same types and subroutines, so give the program just one `main`.
+
+Paths are relative to the file containing the include. For example, `include "lib/joe.halt"` can load a file that itself uses `include "../common.halt"`. A shared file is compiled once. Up to 256 source files can be loaded together, including the entry file and any test file.
+
 ## Short forms
 
 Declare several groups on one line with `s place#int,ready#bool,name#[char,40]`. A type applies to the names since the previous type, so `s x,y#int,z#float` makes two ints and a float. The old space before `#` still works. For an existing name, `s place="42"#int` still casts the text to an int. To shadow an outer name in a block, declare it first with `s place#int` and assign it on the next line.
@@ -428,6 +449,8 @@ To build the tests and run them:
 ./haltron.exe math.test.halt coverage
 ./math.coverage.exe
 ```
+
+Coverage also tracks each type and each of its fields. If a test reads or writes `dog.age`, directly or through a routine it runs, both the type and `age` get a 1. Other fields stay at 0 until used. A tuple assignment counts the fields it supplies. Declaring a variable without using it leaves the type uncovered. Included files have their own records. Declarations in test files are excluded.
 
 The compiler's own tests are in [haltron.test.halt](haltron.test.halt). On every pull request, GitHub builds the compiler with the last release, runs them, and sends their coverage to [Codecov](https://app.codecov.io/gh/LarzP123/HaltTron). Its [browser extension](https://docs.codecov.com/docs/the-codecov-browser-extension) shows tested lines in green and the rest in red on GitHub. After a merge it does that again and releases the new `haltron.exe`.
 

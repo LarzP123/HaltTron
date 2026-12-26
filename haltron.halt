@@ -43,6 +43,7 @@ typeInfo:  --| a type, once its sizes are known
   text::[char,300]  --| the type written out, like [int,100]
   label::int  --| its label in the machine code, or null if nothing uses it yet
   isAdded::bool  --| true once it's in the program's data
+  declaration::int  --| line of the original type, shared by generic and split forms
 typeDef:  --| a type as written in the program
   name::[char,60]
   other::[char,60]  --| the other name in "tree a", or empty
@@ -412,11 +413,23 @@ held:  --| what one call or one line of math needs for a moment
   floats::int
   --| where the addresses are of ints that a call puts the bytes of a float in
   places::[[char,20],50]
+includedFile:
+  path::[char,1000]
+  key::[char,1000]
+  start::int
+  finish::int
+  first::int
+  test::bool
+sourceFiles:
+  lineText::[char,1000]
+  sources::[includedFile,256,together]
+  currentSource::int
+  hasCode::bool
 compiler:  --| everything the compiler knows
   fileName::[char,300]
+  inputs::sourceFiles
   source::[char,30000000]  --| the whole program, as written
   lineNumber::int  --| the line being worked on, for errors
-  lineText::[char,1000]
   words::[[char,1000],500]  --| the words on that line
   failed::bool  --| true after the first error
   error::[char,22000]  --| what that error says
@@ -531,12 +544,15 @@ fail state::compiler,message::[char]:  --| shows an error. Only the first one co
   HALT:state.failed
   s state.failed=true,state.error=state.fileName
   s:state.inTest state.error=state.testName
+  s number=state.lineNumber#int
+  foreach entry in state.inputs.sources:
+    i entry.test=state.inTest&entry.first>0&entry.first<=state.lineNumber s state.error=entry.path,number=state.lineNumber-entry.first+1
   concat state.error,":"
-  addNumber state.error,state.lineNumber
+  addNumber state.error,number
   concat state.error,": "
   concat state.error,message
-  i state.lineText!="" concat state.error,"\n    "
-    concat state.error,state.lineText
+  i state.inputs.lineText!="" concat state.error,"\n    "
+    concat state.error,state.inputs.lineText
   concat state.error,"\n"
 --| an error with names in it. Each % in the message becomes the next text
 failWith state::compiler,message::[char],texts::[[char,20000]]:
@@ -554,7 +570,7 @@ failType state::compiler,message::[char],first::int,second::int:
   typeName state,second,secondName#[char,1000]
   failWith state,message,(firstName,secondName)
 pointAt state::compiler,line::line:  --| makes errors point at a line
-  s state.lineNumber=line.number,state.lineText=line.text,state.inTest=line.place>=state.firstTest
+  s state.lineNumber=line.number,state.inputs.lineText=line.text,state.inTest=line.place>=state.firstTest
 -- ---------- text ----------
 --| fails because an array is full. most: how many chars fit in it. Lines have up to 1000
 failFull state::compiler,most::int:
@@ -660,17 +676,83 @@ splitText state::compiler,text::[char],mark::char,parts::[[char,1000]]:
       s next++
   cut state,text,start,text.len,parts[parts.len]
 -- ---------- lines ----------
-readLines state::compiler:  --| cuts the program into lines
-  s text#[char,5000],start=0#int
-  s state.lineNumber=1
-  -- some editors put three bytes at the start of a file, to say that it's UTF-8
-  s:state.source[0]=239#char&state.source[1]=187#char&state.source[2]=191#char start=3
-  foreach letter in state.source[start..state.source.len]:
+-- Normalize separators and dot components for duplicate includes on Windows.
+sourceKey path::[char],key::[char]:
+  s parts#[[char,1000],500],part#[char,1000],count=0#int,upper="ABCDEFGHIJKLMNOPQRSTUVWXYZ",lower="abcdefghijklmnopqrstuvwxyz"#[char,27]
+  foreach ch in path:
+    i ch='/'|ch='\\' i part=".."&count>0&parts[count-1]!=".." s count--
+      e i part!=""&part!="." s parts[count]=part,count++
+      s part=""
+    e i ch>='A'&ch<='Z' foreach capital in upper at pos:
+        s:capital=ch part[part.len]=lower[pos]
+    e s part[part.len]=ch
+  s key=""
+  foreach item in parts[0..count]:
+    concat key,item
+    concat key,"/"
+  concat key,part
+includeFile state::compiler,code::[char],indent::int:
+  s start=7#int
+  i indent!=0|state.inputs.hasCode fail state,"put includes at the top of the file before any code"
+    HALT
+  foreach ch in code[7..code.len]:
+    HALT:state.failed
+    i ch=' ' s start++
+    e i ch!='"' fail state,"use include \"joe.halt\""
+    e readInclude state,code,start
+      HALT
+  fail state,"use include \"joe.halt\""
+readInclude state::compiler,code::[char],start::int:
+  s parent=state.inputs.sources[state.inputs.currentSource].path,path,relative#[char,1000],folder=0#int,entry#includedFile
+  findQuoteEnd state,code,start,end#int
+  HALT:state.failed
+  i end!=code.len-1|end=start+1 fail state,"use include \"joe.halt\""
+    HALT
+  cut state,code,start+1,end,relative
+  i relative[0]='/'|relative[0]='\\'|relative[1]=':' fail state,"include needs a relative path"
+    HALT
+  foreach ch in parent at pos:
+    s:ch='/'|ch='\\' folder=pos+1
+  i folder+relative.len>=path.max fail state,"include path is too long"
+    HALT
+  cut state,parent,0,folder,path
+  concat path,relative
+  sourceKey path,entry.key
+  foreach known in state.inputs.sources:
+    HALT:known.key=entry.key
+  i state.inputs.sources.len>=state.inputs.sources.max fail state,"too many included files"
+    HALT
+  readFile path,state.file,ok#bool
+  i ok=false failWith state,"can't open %",(path)
+    HALT
+  addText state,state.source,"\n"
+  s entry.path=path,entry.start=state.source.len,entry.test=state.inTest
+  addText state,state.source,state.file
+  s entry.finish=state.source.len,state.inputs.sources[state.inputs.sources.len]=entry,state.file=""
+readLines state::compiler:  --| read each file once, including files added while reading earlier ones
+  s root#includedFile,first=state.inputs.sources.len#int
+  s:first=0 state.inTest=false
+  s root.path=state.fileName,root.start=0,root.finish=state.source.len,root.test=state.inTest
+  s:state.inTest root.path=state.testName
+  sourceKey root.path,root.key
+  i first>=state.inputs.sources.max fail state,"too many included files"
+    HALT
+  s state.inputs.sources[first]=root,state.lineNumber=1
+  foreach offset in 0..256:
+    s state.inputs.currentSource=first+offset
+    HALT:state.inputs.currentSource>=state.inputs.sources.len|state.failed
+    s state.inputs.sources[state.inputs.currentSource].first=state.lineNumber,state.inputs.hasCode=false
+    readSection state,state.inputs.sources[state.inputs.currentSource].start,state.inputs.sources[state.inputs.currentSource].finish
+    s:state.inputs.currentSource+1<state.inputs.sources.len state.lineNumber++
+readSection state::compiler,begin::int,finish::int:
+  s text#[char,5000],start=begin#int
+  s:finish-start>=3&state.source[start]=239#char&state.source[start+1]=187#char&state.source[start+2]=191#char start+=3
+  foreach letter in state.source[start..finish]:
     HALT:state.failed
     i letter='\n' readLine state,text
-      s text="",state.lineNumber=state.lineNumber+1
+      s text="",state.lineNumber++
     e i text.len<text.max-1 s text[text.len]=letter
-    e s state.lineText=text
+    e s state.inputs.lineText=text
       fail state,"this line is too long"
   readLine state,text
 checkLines state::compiler:  --| finds what's inside every line
@@ -694,23 +776,29 @@ countSpaces text::[char],count::int:  --| counts the spaces at the start of a li
     s count++
 readLine state::compiler,text::[char]:  --| reads one line: its comment, its indent and its code
   s size=0,at=0#int,hasTab=false#bool,code#[char,1000]
-  s state.lineText=text
+  s state.inputs.lineText=text
   findComment state,text,codeEnd#int
   HALT:state.failed
   foreach letter in text[0..codeEnd]:  -- size: where the code ends without the spaces after it
     s at++
     s:letter!=' '&letter!='\t' size=at
   HALT:size=0
-  i size>=state.lineText.max fail state,"this line is too long"
+  i size>=state.inputs.lineText.max fail state,"this line is too long"
     HALT
-  cut state,text,0,size,state.lineText
-  foreach letter in state.lineText:
+  cut state,text,0,size,state.inputs.lineText
+  foreach letter in state.inputs.lineText:
     s:letter='\t' hasTab=true
   i hasTab fail state,"tabs don't work here. Indent with 2 spaces, and write \\t for a tab in text"
     HALT
-  countSpaces state.lineText,start#int
+  countSpaces state.inputs.lineText,start#int
   i start%2=1 fail state,"every indent is 2 spaces, so this has one too many or one missing"
-  cut state,state.lineText,start,size,code
+  cut state,state.inputs.lineText,start,size,code
+  i code[0]='i'&code.len>=7&(code.len=7|code[7]=' ') cut state,code,0,7,prefix#[char,8]
+    i prefix="include" includeFile state,code,start
+      HALT
+  i state.inputs.hasCode=false&start>0&state.inputs.sources[state.inputs.currentSource].start>0 fail state,"this is indented under nothing"
+    HALT
+  s state.inputs.hasCode=true
   i code="e"|code="e:" fail state,"the code for e goes on the same line, like: e w \"no\""
   addLine state,start/2,code
 rawLine state::compiler,depth::int,text::[char]:  --| adds one line as it is
@@ -1502,6 +1590,7 @@ getArrayType state::compiler,text::[char],other::[char],otherType::int,place::in
 --| most: how many items fit, or 0 if that's only known while running
 splitItem state::compiler,type::int,most::int,place::int 1000:
   s new=(0,6,type,most,4,most>0)#typeInfo,item#int,name=state.types[type].text#[char,300]
+  s new.declaration=state.types[type].declaration
   i most>0 buildBoth state,new.text,"% in [%,$,split]",(name,name),(most)
   e build state,new.text,"% in [%,split]",(name,name)
   foreach field in state.types[type].fields:
@@ -1536,7 +1625,8 @@ getNamedType state::compiler,text::[char],other::[char],otherType::int,place::in
 --| works out the size and fields of a type from the program
 --| inside: for a type like "tree a", the type that a stands for, or -1
 buildType state::compiler,def::typeDef,inside::int,place::int:
-  s type=(0,5,0,0,0,true,null,def.name)#typeInfo,oldNumber=state.lineNumber#int,oldText=state.lineText#[char,1000]
+  s type=(0,5,0,0,0,true,null,def.name)#typeInfo,oldNumber=state.lineNumber#int,oldText=state.inputs.lineText#[char,1000]
+  s type.declaration=def.line
   i inside>=0&def.other="" failWith state,"% doesn't take a type",(def.name)
   i inside<0&def.other!="" failWith state,"% needs a type, like %[int]",(def.name,def.name)
   HALT:state.failed
@@ -1551,7 +1641,7 @@ buildType state::compiler,def::typeDef,inside::int,place::int:
   foreach line in state.lines[def.line+1..state.lines[def.line].end]:
     addField state,line,def.other,inside,type
     HALT:state.failed
-  s def.busy=false,state.lineNumber=oldNumber,state.lineText=oldText
+  s def.busy=false,state.lineNumber=oldNumber,state.inputs.lineText=oldText
   i type.size=err failWith state,"% is too big",(type.text)
   newType state,type,place
 --| adds the field on a line to the end of a type
@@ -3330,6 +3420,8 @@ placeToCode state::compiler,node::node,making::bool,value::value 1000000:
         s value.type=field.type,value.content=null
         concat value.path,"."
         concat value.path,field.name
+        i state.goal="coverage" markType state,left.type,at
+          markType state,value.type,-1
         HALT
       s at++
     s place=left.type
@@ -3340,6 +3432,7 @@ placeToCode state::compiler,node::node,making::bool,value::value 1000000:
     s state.held.ints=ints,state.held.floats=floats
   e i making fail state,"this can't be set or changed"
   e fail state,"only a variable can have a . or [ ] after it"
+  markType:state.goal="coverage" state,value.type,-1
 --| finds a field in an item of a split array, if it's only known while running how many items fit. at: which field
 farField state::compiler,item::value,at::int,value::value:
   loadPlace state,value,"rax"
@@ -4053,6 +4146,7 @@ fill state::compiler,to::value,node::node 1000000:
     i type=1 codeBoth state,"movss [%+$],xmm0",(base),(to.offset)
     e codeBoth state,"mov [%+$],eax",(base),(to.offset)
     HALT
+  markType:state.goal="coverage" state,type,-1
   openBrackets state,node,type
   i node.kind="group" i state.types[type].kind=4 checkFit state,type,node.items.len
     e i node.items.len>state.types[type].fields.len failBoth state,"this has $ things but % only has $ fields",(state.types[type].text),(node.items.len,state.types[type].fields.len)
@@ -4063,6 +4157,7 @@ fill state::compiler,to::value,node::node 1000000:
       s spot=to
       i state.types[type].kind=4 s spot.type=state.types[type].itemType,spot.offset=to.offset+4+at*state.types[spot.type].size
       e s spot.type=state.types[type].fields[at].type,spot.offset=to.offset+state.types[type].fields[at].offset
+      markType:state.goal="coverage" state,type,at
       typeToCode state,spot.type,spot.typeCode
       fill state,spot,state.nodes[item]
       s at++
@@ -5916,6 +6011,12 @@ skipCalls state::compiler,first::int,end::int:
     splitText state,state.words[1],',',parts
     s:state.subs[state.sub].levels=0 parts=null
     i parts.len>0 inlineSelf state,state.subs[state.sub],parts
+-- Field order follows the declaration. A negative position means the whole value.
+markType state::compiler,type::int,position::int:
+  HALT:state.isQuiet|type<4|state.types[type].kind<5
+  s first=state.types[type].declaration#int
+  HALT:first=null|first>=state.firstTest
+  markLine state,state.lines[first+1+position]
 markLine state::compiler,line::line:  --| turns the 0 of a line in the coverage file into a 1 once it runs
   codeNumbers:line.mark!=null state,"mov byte [@$],49",(line.mark)
 doBlock state::compiler,first::int,end::int 1000000:  --| the lines from first up to end
@@ -6359,9 +6460,12 @@ addTests state::compiler:
       codeBoth state,"lea rax,%; mov qword [testName],rax; call @$",(value.code),(sub.label)
   i state.goal="coverage" saveCoverage state
   code state,"call finish"
---| gives every line in a subroutine of the program a label, for its place in the coverage file
+--| gives each declaration and executable line a label in the coverage file
 addMarks state::compiler:
   s mark,number=0#int
+  foreach def in state.typeDefs:
+    i def.line<state.firstTest foreach line in state.lines[def.line..state.lines[def.line].end]:
+        newLabel state,line.mark
   foreach sub in state.subs:
     i sub.line<state.firstTest&state.lines[sub.line].number>0 foreach line in state.lines[sub.line..state.lines[sub.line].end]:
         i line.number!=number newLabel state,mark  -- a line in the file can be more than one line here
@@ -6370,13 +6474,17 @@ addMarks state::compiler:
 --| makes the coverage file, in state.file: a list of every line that could run, with a 0 after its number. Codecov can read it.
 --| start: where it goes in the data
 listLines state::compiler,start::int:
-  s number=0#int
+  s number=0,source=0#int
   s state.file="SF:"
   concat state.file,state.fileName
   foreach line in state.lines[0..state.firstTest]:
     i line.mark!=null&line.number!=number s number=line.number
+      foreach entry in state.inputs.sources[source+1..state.inputs.sources.len] at pos:
+        i entry.test=false&entry.first<=number s source=pos
+          concat state.file,"\nend_of_record\nSF:"
+          concat state.file,entry.path
       concat state.file,"\nDA:"
-      addNumber state.file,number
+      addNumber state.file,number-state.inputs.sources[source].first+1
       concat state.file,",0"
       s state.labels[line.mark]=(start+state.file.len-1,2)
   concat state.file,"\nend_of_record\n"
@@ -6409,7 +6517,7 @@ saveCoverage state::compiler:
 findMain state::compiler,main::int:  --| finds main, and fails if something is wrong with it
   findSub state,"main",main
   HALT:main<0&state.firstTest!=null
-  i main<0 s state.lineNumber=1,state.lineText="",state.inTest=false
+  i main<0 s state.lineNumber=1,state.inputs.lineText="",state.inTest=false
     fail state,"there is no main"
     HALT
   pointAt state,state.lines[state.subs[main].line]

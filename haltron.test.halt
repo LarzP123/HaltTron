@@ -1361,11 +1361,12 @@ coverage:
   readLines state
   compileLines state
   a state.error=""&state.file[0]='M' "it should build, but it says: ",state.error
-  a state.lines[1].mark=null&state.lines[state.firstTest].mark=null "types and tests aren't in the list"
+  a state.lines[0].mark!=null&state.lines[1].mark!=null&state.lines[0].mark!=state.lines[1].mark "independent type and field coverage"
+  a state.lines[state.firstTest].mark=null "tests stay out of the list"
   a state.lines[3].mark=state.lines[4].mark "two commands on one line have one place"
   listLines state,100
-  a state.file="SF:x.halt\nDA:4,0\nDA:5,0\nDA:6,0\nDA:8,0\nDA:9,0\nend_of_record\n" "the list is ",state.file
-  foreach line in state.lines[2..state.firstTest]:
+  a state.file="SF:x.halt\nDA:2,0\nDA:3,0\nDA:4,0\nDA:5,0\nDA:6,0\nDA:8,0\nDA:9,0\nend_of_record\n" "the list is ",state.file
+  foreach line in state.lines[0..state.firstTest]:
     s place=state.labels[line.mark].place-100
     a state.file[place]='0'&state.file[place+1]='\n' "this line's place isn't its 0: ",line.text
 buildingTwice:
@@ -1439,3 +1440,20 @@ indexedLoops:
   a text="xxxx"&seen=4&total=12 "indexed loop"
   foreach letter in text[2..2] at pos:
     a false "empty slice"
+includePaths:
+  sourceKey "src\\Lib/.././Joe.halt",key#[char,1000]
+  a key="src/joe.halt" "normalize include paths"
+  sourceKey "../../Joe.halt",parent#[char,1000]
+  a parent="../../joe.halt" "keep leading parent folders"
+  s state#compiler
+  s state.fileName="src/game.halt",state.source="-- header\ninclude \"./game.halt\" -- already loaded\nmain:\n  HALT\n"
+  setUp state
+  readLines state
+  compileLines state
+  a state.error=""&state.inputs.sources.len=1 "include once ",state.error
+lateInclude:
+  s state#compiler
+  s state.fileName="game.halt",state.source="main:\n  HALT\ninclude \"joe.halt\"\n"
+  setUp state
+  readLines state
+  a state.failed&state.inputs.sources.len=1 "includes belong before code"
