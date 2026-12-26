@@ -97,17 +97,18 @@ readWords site::site,lines::[[char,1000]]:
   s group,text #[char,1000]
   s new #word
   s at,end #int
-  s yes,isWord,isCommand #bool
+  s yes,isWord,isCommand,isHelper #bool
   foreach line in lines:
     startsWith line,"  --|",yes
     startsWith line,"  addWord state,\"",isWord
     startsWith line,"  addCommand state,\"",isCommand
+    startsWith line,"  -- helper \"",isHelper
     i yes labelText line,text
       i text[0]='`'&new.example="" s new.example=text
       e s:new.about!="" new.about[new.about.len]=' '
         foreach letter in text:
           s new.about[new.about.len]=letter
-    e i isWord|isCommand find line,"\"",0,at
+    e i isWord|isCommand|isHelper find line,"\"",0,at
       findQuoteEnd line,at,end
       clobber line,at+1,end,new.name
       s new.group=group,site.words[site.words.len]=new,new=null

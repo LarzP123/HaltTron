@@ -289,6 +289,75 @@ main:
 
 `h` also knows `"left"`, `"right"`, `"up"`, `"down"`, `"space"`, `"shift"`, `"ctrl"`, `"alt"`, `"enter"`, `"tab"`, `"backspace"` and `"escape"`. `m` says how far the mouse moved since the last time you asked. The window holds on to the mouse until you press Escape, and clicking the window takes it back.
 
+## Images and 3D
+
+`readImage` detects PNG, JPEG, GIF and BMP (including 1-bit black and white) by their contents. Its output is the same `[[int]]` that `d` displays, with row zero at the top. The width is `pixels[0].len`, the height is `pixels.len`. Fully transparent pixels become `null`. All other pixels use the RGB color format of `c`, without a separate alpha channel. If the image can't be decoded or either dimension exceeds the array capacity, `ok` is false and `pixels.len` is zero.
+
+```elm
+main:
+  s pixels #[[int,1024],1024]
+  s ok #bool
+  readImage "tile.png",pixels,ok
+  i ok g "Tile",pixels[0].len,pixels.len
+    foreach frame in 0..300:
+      d pixels
+```
+
+[The rotating texture example](https://github.com/LarzP123/HaltTron/blob/main/examples/texture.halt) takes an optional file path. Run `./haltron.exe examples/texture.halt` then `./examples/texture.exe` for a checkerboard, or `./examples/texture.exe tile.png` to use your own picture.
+
+### Choosing the layout
+
+A point is a `[float,3]` holding x, y, z. Add u, v for a textured vertex (`[float,5]`). You can work directly with those arrays, use your own types, or gather and store one point at a time. The third argument to `vertex3D` and `store3D` is `false` for one row per vertex and `true` for one row per axis.
+
+```elm
+main:
+  s rows=((1.0,2.0,3.0),(4.0,5.0,6.0)) #[[float,3],2]
+  s axes #[[float,2],3]
+  foreach index in 0..2:
+    s point #[float,3]
+    vertex3D rows,index,false,point
+    store3D axes,index,true,point
+  w axes[2][1],'\n'  -- 6
+```
+
+### Choosing the steps
+
+The compiler includes the helpers you call and their dependencies. You can skip any step or define your own subroutine with the same name and arguments to replace it, including inside other helpers. The graphics helpers work without a window.
+
+- `sinCos radians,sine,cosine` uses floats. `rotate3D point,axis,radians,result` rotates around x (0), y (1) or z (2). `transform3D point,matrix,result` applies three float rows of four numbers each, with translation in the last column. Both keep UVs and allow the same point as input and output.
+- `clipNear a,b,c,nearZ,polygon` clips a camera-space triangle to z at least `nearZ`. Use `[[float,5],4]` for the result. Skip fewer than three vertices. For four, draw corners 0,1,2 and 0,2,3 after projection.
+- `project3D point,centerX,centerY,focal,nearZ,result,visible` looks along positive z, with y up. The center and focal length are floats in pixels. A visible point becomes `(centerX+x*focal/z,centerY-y*focal/z,z,u,v)`. A point behind the near plane or at nonpositive z gives an empty result and `false`.
+- `weights3D a,b,c,px,py,wa,wb,wc` gives barycentric weights for a screen point. `pixelRange first,second,third,size,low,high` bounds one axis of a triangle to the drawing area, with `high` excluded.
+- `sampleTexture image,u,v,color` clamps UVs to 0 through 1, starting at the top left. Replace it for another sampling rule.
+
+### Drawing and mapping
+
+Pass three projected vertices. For depth testing, use a `[[float]]` buffer with at least the screen's dimensions and clear it to `null` each frame. The nearest positive z wins. Pass `null` instead of a buffer to draw in call order. Fully transparent samples leave both buffers alone. Screen capacity is limited to 32768 per axis.
+
+```elm
+main:
+  s screen #[[int,160],100]
+  s depth #[[float,160],100]
+  s tile=((16711680,65280),(255,16777215)) #[[int,2],2]
+  s a=(8.0,8.0,1.0,0.0,0.0),b=(150.0,20.0,4.0,1.0,0.0),c=(25.0,92.0,1.0,0.0,1.0) #[float,5]
+  drawTriangle screen,depth,a,b,c,tile,perspective
+  w screen[20][20],'\n'
+```
+
+- `drawTriangle screen,null,a,b,c,16711680,none` draws solid red. You can omit `,none`.
+- `drawTriangle screen,depth,a,b,c,tile,affine` interpolates UVs in screen space.
+- `drawTriangle screen,depth,a,b,c,tile,perspective` weights each UV by reciprocal depth before interpolation and divides by the interpolated reciprocal depth.
+
+Those are the two built-in texture formulas. For a custom formula, pass a subroutine name without quotes, as in `drawTriangle screen,depth,a,b,c,tile,offsetUV,(0.1,0.0)`. The compiler binds the name to a checked call when it builds the program. Use an `i` to choose between calls at runtime. The last argument is an optional float array for your own values, defaulting to `(0.0,0.0)`.
+
+```elm
+offsetUV a::[float],b::[float],c::[float],wa::float,wb::float,wc::float,params::[float],u::float,v::float:
+  perspective a,b,c,wa,wb,wc,params,u,v
+  s u=u+params[0],v=v+params[1]
+```
+
+The mapper receives the three vertices and their screen weights at the pixel center. It sets `u` and `v`. It can call either built-in formula, compute both coordinates itself, or set a coordinate to `null` to skip a pixel with the default sampler.
+
 ## Use it
 
 Haltron runs on 64 bit Windows and makes programs for it. Download [haltron.exe](https://github.com/LarzP123/HaltTron/releases/latest/download/haltron.exe) and put it in the same folder as your code. There's nothing else to install. This builds `hello.exe`, or shows what's wrong and on which line:
