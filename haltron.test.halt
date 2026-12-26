@@ -1457,3 +1457,63 @@ lateInclude:
   setUp state
   readLines state
   a state.failed&state.inputs.sources.len=1 "includes belong before code"
+numericFunctions:
+  s n=-7#int,f=-2.5#float
+  a min(n,2)=-7&max(n,2)=2&abs(n)=7 "integer selection"
+  a min(16777217,16777218)=16777217 "keep integer precision"
+  a clamp(n,-5,5)=-5&clamp(9,2,7)=7&clamp(4,1,6)=4 "integer clamp"
+  a abs(f)=2.5&min(f,0)=-2.5&max(0,f)=0.0 "mixed numbers"
+  a clamp(f,-1,2)=-1.0&clamp(2.5,0,2)=2.0&clamp(1.5,0,2)=1.5 "float clamp"
+  a floor(f)=-3.0&ceil(f)=-2.0&round(f)=-3.0&round(2.5)=3.0 "round ties away from zero"
+  a abs(log(2)-0.693147)<0.00001 "natural log"
+  a abs(sin(f)*sin(f)+cos(f)*cos(f)-1)<0.00001 "nested calls"
+  a abs(tan(arctan(f))-f)<0.00001 "tangent"
+  a abs(arcsin(sin(0.7))-0.7)<0.00001 "sine"
+  a abs(arccos(cos(1.2))-1.2)<0.00001 "cosine"
+  a abs(atan2(1,-1)-2.356194)<0.00001 "second quadrant"
+  a max(abs(n),clamp(n+9,0,4))+min(n,-3)=0 "nested integers"
+  a log(0)=err&log(-2)=err&arcsin(2)=err&arccos(-2)=err "outside domain"
+  a clamp(n,5,1)=err&clamp(f,2,1)=err "reversed bounds"
+  a abs(null)=err&min(err,4)=err&sin(null)=err "invalid inputs"
+badNumericCalls:
+  s samples=("min(1)","clamp(1,2,3,4)","sin(true)","log(\"bad\")","unknown(2)")#[[char,40],5]
+  foreach sample in samples:
+    s state#compiler
+    s state.fileName="bad.halt",state.source="main:\n  w "
+    concat state.source,sample
+    setUp state
+    readLines state
+    compileLines state
+    a state.failed sample," should fail"
+compileShortForms:
+  s samples#[[char,1000],10]
+  s samples[samples.len]="double n::int,result::int:\n  s result=n*2\nmain:\n  double 1,x#int\n  s y=double(double(x,~),~)+1#int\n  w x,abs(double(y,~))\n"
+  s samples[samples.len]="main:\n  s values=(3,4,5)#[int,5],n=2#int\n  map s ~+=2 values\n  map w ~ (\"a,b\",\"~\",n)\n  s values[n]--,n++ -- note\n  s:n>1 n-=2\n  s n*=2,n/=3\n"
+  s samples[samples.len]="ok n::int,result::bool:\n  s result=n>0\nmain:\n  s valid=ok(2,~)&ok(1,~)#bool\n  i valid|ok(0,~) w 1\n  e i ok(4,~) w 2\n"
+  s samples[samples.len]="main:\n  s a=3,b=5#int,list=(2,3)#[int,4],other=(1,4)#[int,4]\n  sXor a=b\n  sXor list[0]=list[1]\n  sXor list=other\n  w a,b,list[1]\n"
+  s samples[samples.len]="main n::int:\n  s x=toFloat(n,~)#float\n  w min(n,2),max(3.5,x),abs(x),clamp(n,1,5),floor(x),round(x),ceil(x),log(x),sin(x),cos(x),tan(x),atan2(x,3),arcsin(x),arccos(x),arctan(x)\n"
+  s samples[samples.len]="main n::int:\n  s values=(1,2,3)#[int,4]\n  s values[n]+=3\n  w n/2,n/7,n%8,n%7,n/0,n/(-1),n^2,values[n]\n"
+  foreach sample in samples:
+    s state#compiler
+    s state.fileName="sample.halt",state.source=sample
+    setUp state
+    readLines state
+    compileLines state
+    a state.error=""&state.file[0]='M' "should compile ",sample,state.error
+rejectShortForms:
+  s samples#[[char,100],10]
+  s samples[samples.len]="map w 1 (2,3)"
+  s samples[samples.len]="map w ~ (1,,2)"
+  s samples[samples.len]="w toFloat(~,~)"
+  s samples[samples.len]="w toFloat(~,1.0)"
+  s samples[samples.len]="toFloat 1,result#int"
+  s samples[samples.len]="w ~"
+  s samples[samples.len]="sXor missing"
+  foreach sample in samples:
+    s state#compiler
+    s state.fileName="bad.halt",state.source="main:\n  "
+    concat state.source,sample
+    setUp state
+    readLines state
+    compileLines state
+    a state.failed sample," should fail"

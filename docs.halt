@@ -5,8 +5,8 @@
 word:  --| a word or command that's part of the language
   name::[char,20]
   group::[char,60]  --| which table it goes in
-  example::[char,200]  --| how to write it
-  about::[char,1000]  --| what it does
+  example::[char,200]  --| syntax example
+  about::[char,1000]  --| description
 label:  --| a subroutine or type in a piece of sample code
   name::[char,60]
   about::[char,1000]
@@ -18,6 +18,7 @@ site:  --| everything this program knows
   words::[word,100,together]
   labels::[label,100,together]  --| what the current piece of sample code makes
   out::[char,8000000]  --| the web page being made
+  preview::bool  --| render pages without writing files
   failed::bool  --| true if something went wrong
 -- ---------- text ----------
 addLetter site::site,letter::char:  --| adds one character, so a web page shows it as it is
@@ -106,6 +107,7 @@ addText site::site,text::[char]:  --| adds a line of text with its code, bold an
         concat site.out,"</a>"
         s next=shut+1
       e addLetter site,letter
+        concat:inCode&letter=',' site.out,"<wbr>"
     s at++
 --| adds a piece of code in one of the colors from addStyle. about: what it says when you point at it
 addColor site::site,text::[char],color::[char],about::[char]:
@@ -179,15 +181,17 @@ readLabels site::site,lines::[[char,1000]],start::int:
 -- ---------- pages ----------
 addStyle site::site:  --| adds how the pages look
   concat site.out,"<style>\n:root{color-scheme:light dark;--line:#8884;--box:#8881}\n"
-  concat site.out,"body{margin:0;display:grid;grid-template-columns:16rem minmax(0,56rem);gap:2rem;font:16px/1.6 system-ui}\n"
+  concat site.out,"body{margin:0;display:grid;grid-template-columns:16rem minmax(0,68rem);gap:2rem;font:16px/1.6 system-ui}\n"
   concat site.out,"nav{position:sticky;top:0;height:100vh;overflow:auto;box-sizing:border-box;padding:1rem;background:var(--box)}\n"
   concat site.out,"nav a{display:block;color:inherit;text-decoration:none}nav a:hover,a.here{text-decoration:underline}a.here{font-weight:bold}\n"
-  concat site.out,"main{padding:1rem 1rem 4rem}h2,td,th{border-bottom:1px solid var(--line)}\n"
+  concat site.out,"main{min-width:0;padding:1rem 1rem 4rem}h2,td,th{border-bottom:1px solid var(--line)}\n"
   concat site.out,"code,pre{font-family:Consolas,Menlo,monospace;background:var(--box);border-radius:4px}pre{padding:1rem;overflow:auto}pre code{background:none}\n"
-  concat site.out,"table{width:100%;border-collapse:collapse}td,th{padding:.4rem;text-align:left;vertical-align:top}td:not(:last-child) code{white-space:nowrap}\n"
+  concat site.out,"table{width:100%;border-collapse:collapse}td,th{padding:.4rem;text-align:left;vertical-align:top}td,th{overflow-wrap:anywhere}td code{white-space:normal}\n"
+  concat site.out,"table{table-layout:fixed}th:first-child{width:32%}.reference th:first-child{width:17%}.reference th:nth-child(2){width:29%}th,td{box-sizing:border-box}td{line-height:1.45}td code{font-size:.92em}tr[id]{scroll-margin-top:1rem}\n"
   concat site.out,"a{color:light-dark(#0b5cad,#7db7ff)}\n"
   concat site.out,".word{color:light-dark(#8a3ffc,#c6a5ff)}.made{color:light-dark(#0f766e,#5fd3c4)}.text{color:light-dark(#a33a00,#ffab7a)}.number{color:light-dark(#b3245c,#ff8fb8)}.note,.on{color:light-dark(#646a73,#a0a6af)}\n"
-  concat site.out,"@media(max-width:800px){body{display:block}nav{position:static;height:auto}nav .on,nav .on~a{display:none}table{display:block;overflow:auto}}\n</style>\n"
+  concat site.out,"@media(max-width:1050px){body{display:block}nav{position:static;height:auto}nav .on,nav .on~a{display:none}}\n"
+  concat site.out,"@media(max-width:640px){.reference,.reference tbody,.reference tr,.reference td{display:block}.reference thead{position:absolute;clip-path:inset(50%)}.reference tr{padding:.7rem 0;border-bottom:1px solid var(--line)}.reference td{padding:.15rem 0;border:0}.reference td:first-child{font-weight:700}.reference td:empty{display:none}}\n</style>\n"
 startPage site::site,file::[char]:  --| starts a page: everything above its own text
   s site.out=""
   concat site.out,"<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>"
@@ -209,6 +213,7 @@ startMain site::site:  --| ends the links on the left, and starts the page's own
 endPage site::site,file::[char]:  --| ends a page and writes its file
   s name="docs/"#[char,60],ok#bool
   concat site.out,"</main>\n</body>\n</html>\n"
+  HALT:site.preview
   concat name,file
   concat name,".html"
   writeFile name,site.out,ok
@@ -315,15 +320,15 @@ makeWords site::site,lines::[[char,1000]]:  --| makes the page with every word a
   foreach word in site.words:
     i word.group!=group s group=word.group
       addHeadingLink site,group
-  addHeadingLink site,"How big a program can be"
+  addHeadingLink site,"Compiler limits"
   startMain site
-  concat site.out,"<h1>Words and commands</h1>\n<p>Everything that's built into the language.</p>\n"
+  concat site.out,"<h1>Language reference</h1>\n\n"
   s group=""
   foreach word in site.words:
     i word.group!=group i group!="" concat site.out,"</tbody></table>\n"
       s group=word.group
       addHeading site,group,"h2"
-      concat site.out,"<table><thead><tr><th>Name</th><th>How to write it</th><th>What it does</th></tr></thead><tbody>\n"
+      concat site.out,"<table class='reference'><thead><tr><th>Name</th><th>Syntax</th><th>Description</th></tr></thead><tbody>\n"
     concat site.out,"<tr id='"
     concat site.out,word.name
     concat site.out,"'><td><code>"
@@ -338,8 +343,8 @@ makeWords site::site,lines::[[char,1000]]:  --| makes the page with every word a
 --| adds a table of limits, from the fields in the compiler with a label that starts with "the most"
 addLimits site::site,lines::[[char,1000]]:
   s text,number#[char,1000],at,field,comma,end#int
-  addHeading site,"How big a program can be","h2"
-  concat site.out,"<p>The compiler says so if a program is too big for it. These have to stay under:</p>\n<table><thead><tr><th>What</th><th>Limit</th></tr></thead><tbody>\n"
+  addHeading site,"Compiler limits","h2"
+  concat site.out,"\n<table><thead><tr><th>Resource</th><th>Limit</th></tr></thead><tbody>\n"
   foreach line in lines:
     find line,"--| the most ",0,at
     find line,"::[",0,field
@@ -356,7 +361,7 @@ makeErrors site::site,lines::[[char,1000]]:  --| makes the page with every error
   s messages#[[char,1000],500],starts=("fail state,\"","failWith state,\"","failBoth state,\"","failType state,\"")#[[char,30],4],text#[char,1000],at,end#int,skip,known#bool
   startPage site,"errors"
   startMain site
-  concat site.out,"<h1>Error messages</h1>\n<p>Everything the compiler can complain about. The <i>…</i> parts are filled in with names from your code.</p>\n<ul>\n"
+  concat site.out,"<h1>Error messages</h1>\n<p><i>…</i> denotes a value or identifier supplied by the compiler.</p>\n<ul>\n"
   foreach line in lines:
     s at=-1
     foreach start in starts:
@@ -382,7 +387,7 @@ makeErrors site::site,lines::[[char,1000]]:  --| makes the page with every error
 main:
   s site#site,compiler#[[char,1000],20000],readme#[[char,1000],2000]
   s site.failed=false
-  s site.pages=(("index","Home"),("words","Words and commands"),("errors","Error messages"))
+  s site.pages=(("index","Home"),("words","Language reference"),("errors","Error messages"))
   readLines site,"haltron.halt",compiler
   readLines site,"README.md",readme
   HALT:site.failed
