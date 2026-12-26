@@ -1096,8 +1096,8 @@ findSwitch state::compiler,text::[char],place::int:
   s isLoop=word="foreach"|text[text.len-1]=':',place=-1
   foreach letter in text:
     i at=next startsSwitch text,at,yes
-      -- in foreach x in nums: and q x "text" it's a variable
-      s:depth=0&(isLoop|at=2&text[0]='q') yes=false
+      -- in foreach x in nums: and a x "text" it's a variable
+      s:depth=0&(isLoop|at=2&text[0]='a') yes=false
       s:yes&(depth=0|place<0) place=at
       i yes&depth=0 HALT
       s:letter='('|letter='[' depth=depth+1
@@ -6503,9 +6503,9 @@ doPrint state::compiler:
 doCheck state::compiler:
   s after,wrong,oldFacts=state.factCount #int
   s place #[char,1000]
-  i state.inTest!=true fail state,"q only works in a .test.halt file"
+  i state.inTest!=true fail state,"a only works in a .test.halt file"
     HALT
-  i state.words.len!=3 fail state,"a check is: q condition \"what's wrong\""
+  i state.words.len!=3 fail state,"a needs a condition and a text, like: a n=1 \"what's wrong\""
     HALT
   s state.subs[state.sub].isBusy=true
   jumpLabel state,after
@@ -6630,7 +6630,7 @@ isCommand state::compiler,word::[char],yes::bool:
   s sub,command #int
   findSub state,word,sub
   findCommand state,word,command
-  s yes=sub>=0|command>=0|word="s"|word="sXor"|word="w"|word="q"|word="HALT"|word[0]='s'&word[1]=':'
+  s yes=sub>=0|command>=0|word="s"|word="sXor"|word="w"|word="a"|word="HALT"|word[0]='s'&word[1]=':'
 
 --| goes past the variables of calls to itself that aren't inlined here
 skipCalls state::compiler,first::int,end::int:
@@ -6666,7 +6666,7 @@ doBlock state::compiler,first::int,end::int 1000000:
       e i word="s"|word[0]='s'&word[1]=':' doSet state
       e i word="sXor" doSwap state
       e i word="w" doPrint state
-      e i word="q" doCheck state
+      e i word="a" doCheck state
       e i word="HALT" i state.words.len>1 fail state,"HALT goes on its own"
         codeNumbers state,"jmp @$",(state.doneLabel)
       e s last=line.place
@@ -8752,9 +8752,9 @@ addLanguage state::compiler:
   --| `HALT`
   --| Leaves the subroutine, so in `main` it ends the program. Always in capitals. To leave a loop early, put the loop in its own subroutine and use this there.
   addWord state,"HALT"
-  --| `q sum=5 "it should be 5"`
-  --| Checks something in a `.test.halt` file. If it isn't `true`, the test fails and says the text. More can go after it, like in `w`: `q sum=5 "sum is ",sum`.
-  addWord state,"q"
+  --| `a sum=5 "it should be 5"`
+  --| Assert. Checks something in a `.test.halt` file. If it isn't `true`, the test fails and says the text. More can go after it, like in `w`: `a sum=5 "sum is ",sum`.
+  addWord state,"a"
   -- Types
   --| `s x=5 #int`
   --| A whole number from -2147483645 to 2147483645. Math that goes further gives `err`.
