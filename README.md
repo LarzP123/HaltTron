@@ -68,6 +68,7 @@ Most commands are one lowercase letter. They only count at the start of a line o
 | `concat name,"!"` | Adds text or one char to the end of other text. |
 | `clobber name,0,3,start` | Puts a part of some text in `start`. |
 | `startsWith` `find` | Checks how text starts, and finds text in other text. |
+| `webRequest` | Asks a website for something, with https or http. |
 | `j 1,6,roll` | A random number from 1 to 6. |
 | `z 100` | Waits 100 milliseconds. |
 | `k letter` | The key being pressed. |

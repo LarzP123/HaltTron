@@ -202,9 +202,9 @@ command:
   place::int
   name::[char,12]
   --| the type of each argument: 0 int, 1 float, 2 char, 3 bool, 4 text, 6 rows of ints
-  types::[int,4]
+  types::[int,8]
   --| which arguments it changes
-  changes::[bool,4]
+  changes::[bool,8]
 
 --| one step of an expression, like the + in 2+3
 node:
@@ -8155,6 +8155,7 @@ addRoutines state::compiler 100:
   addTextRoutines state
   addPrintRoutines state
   addFileRoutines state
+  addWebRoutines state
   addCommandRoutines state
   addWindowRoutines state
   i state.addedAny addRoutines state
@@ -8447,6 +8448,41 @@ addFileRoutines state::compiler:
   -- Windows can't replace a program that's running, but it can move it. That's how the compiler can make itself again
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,592; and rsp,-16; call [GetLastError]; cmp eax,32; jne .end; mov ecx,260; lea rdx,[rsp+32]; call [GetTempPathA]; lea rcx,[rsp+32]; mov rdx,oldWord; xor r8d,r8d; lea r9,[rsp+304]; call [GetTempFileNameA]; mov rcx,nameRoom; lea rdx,[rsp+304]; mov r8d,1; call [MoveFileExA]; .end: leave; ret"
 
+--| asking a website for something
+addWebRoutines state::compiler:
+  s yes #bool
+  routine state,"webRequestCommand",yes
+  -- first copies everything it sends to memory of its own, because the answer can go in the same text
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,176; and rsp,-16; call flush; mov rax,[rbp+128]; mov [rax],err; mov qword [rsp+72],0; mov qword [rsp+80],0; mov qword [rsp+88],0; mov [rsp+64],0; call [GetTickCount64]; mov [rsp+160],rax"
+    assemble state,"mov ecx,64; lea rdx,[rbp+16]; lea r9,[rbp+112]; .size: mov rax,[rdx]; cmp rax,2; jb .small; mov eax,[rax]; lea rcx,[rcx+rax*4]; .small: add rdx,16; cmp rdx,r9; jl .size; call getMemory; mov [rsp+168],rax; test rax,rax; je near .end; mov rdi,rax"
+    assemble state,"mov rcx,[rbp+16]; call wideText; mov [rsp+112],rax; mov rcx,[rbp+48]; call wideText; mov [rsp+120],rax; mov rcx,[rbp+64]; call wideText; mov [rsp+128],rax; mov rcx,[rbp+80]; call wideText; mov [rsp+136],rax"
+    assemble state,"mov [rsp+144],rdi; mov rcx,[rbp+96]; cmp rcx,2; jb .copied; mov edx,[rcx]; .copy: dec edx; js .copied; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .copy; movzx eax,al; movzx eax,byte [asciiOf+rax]; mov byte [rdi],al; inc rdi; jmp .copy; .copied: sub rdi,[rsp+144]"
+    -- "http" and "https" as numbers. The other number tells Windows to use https
+    assemble state,"mov rcx,[rbp+32]; call fileName; test rax,rax; je near .odd; cmp [nameRoom],1886680168; jne near .odd; xor ebx,ebx; cmp byte [nameRoom+4],0; je .way; mov ebx,8388608; cmp byte [nameRoom+4],115; jne near .odd; cmp byte [nameRoom+5],0; je .way; .odd: cmp [saidWay],0; jne near .end; mov [saidWay],1; mov rcx,wayWords; call printError; jmp near .end"
+    -- the number after a : in the site. 0 is the normal one
+    assemble state,".way: xor r8d,r8d; mov rdx,[rsp+120]; .colon: movzx eax,byte [rdx]; add rdx,2; test eax,eax; je .open; cmp eax,58; jne .colon; mov byte [rdx-2],0; .digit: movzx eax,byte [rdx]; add rdx,2; test eax,eax; je .open; sub eax,48; js near .end; cmp eax,9; jg near .end; imul r8d,r8d,10; add r8d,eax; cmp r8d,65535; jg near .end; jmp .digit"
+    assemble state,".open: mov [rsp+96],r8d; mov rcx,agentWords; mov edx,4; xor r8d,r8d; xor r9d,r9d; mov qword [rsp+32],0; call [WinHttpOpen]; mov [rsp+72],rax; test rax,rax; je near .end; mov rcx,rax; mov edx,10000; mov r8d,10000; mov r9d,30000; mov qword [rsp+32],30000; call [WinHttpSetTimeouts]"
+    -- it never goes on to another address by itself, because Windows would send the headers there too
+    assemble state,"mov rcx,[rsp+72]; mov edx,88; lea r8,[rsp+104]; mov [r8],0; mov r9d,4; call [WinHttpSetOption]; test eax,eax; je near .end"
+    assemble state,"mov rcx,[rsp+72]; mov rdx,[rsp+120]; mov r8d,[rsp+96]; xor r9d,r9d; call [WinHttpConnect]; mov [rsp+80],rax; test rax,rax; je near .end; mov rcx,rax; mov rdx,[rsp+112]; mov r8,[rsp+128]; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; mov [rsp+48],rbx; call [WinHttpOpenRequest]; mov [rsp+88],rax; test rax,rax; je near .end"
+    assemble state,"mov rdx,[rsp+136]; cmp byte [rdx],0; je .send; mov rcx,[rsp+88]; mov r8d,-1; mov r9d,-1610612736; call [WinHttpAddRequestHeaders]; test eax,eax; je near .end"
+    assemble state,".send: mov rcx,[rsp+88]; xor edx,edx; xor r8d,r8d; mov r9,[rsp+144]; mov [rsp+32],rdi; mov [rsp+40],rdi; mov qword [rsp+48],0; call [WinHttpSendRequest]; test eax,eax; je near .end; mov rcx,[rsp+88]; xor edx,edx; call [WinHttpReceiveResponse]; test eax,eax; je near .end"
+    assemble state,"mov rcx,[rsp+88]; mov edx,536870931; xor r8d,r8d; lea r9,[rsp+100]; lea rax,[rsp+104]; mov [rax],4; mov [rsp+32],rax; mov qword [rsp+40],0; call [WinHttpQueryHeaders]; test eax,eax; je near .end"
+    -- Windows line ends become one char, like in readFile. It stops when the text is full or after a minute
+    assemble state,"mov rbx,[rbp+112]; mov rsi,[rbp+120]; cmp rbx,2; jb near .done; mov [rbx],0; xor r12d,r12d; .read: mov ecx,[rbx]; cmp ecx,[rsi+16]; jge near .done; call [GetTickCount64]; sub rax,[rsp+160]; cmp rax,60000; jg near .end"
+    assemble state,"mov rcx,[rsp+88]; lea rdx,[rsp+104]; call [WinHttpQueryDataAvailable]; test eax,eax; je near .end; mov r8d,[rsp+104]; test r8d,r8d; je near .last; mov eax,8192; cmp r8d,eax; cmovg r8d,eax; mov rcx,[rsp+88]; mov rdx,webRoom; lea r9,[rsp+104]; call [WinHttpReadData]; test eax,eax; je near .end; cmp [rsp+104],0; je near .last"
+    assemble state,"mov eax,[rsp+104]; add [rsp+64],eax; xor edi,edi; .next: movzx eax,byte [webRoom+rdi]; inc edi; cmp r12d,13; mov r12d,eax; jne .plain; cmp eax,10; je .plain; mov eax,13; call addChar; mov eax,r12d"
+    assemble state,".plain: cmp eax,13; je .added; call addChar; .added: cmp edi,[rsp+104]; jl .next; jmp near .read"
+    -- if it said how long the answer is and less than that came, it got cut off. A HEAD says it too, but nothing comes
+    assemble state,".last: cmp r12d,13; jne .whole; mov eax,13; call addChar; .whole: cmp [rsp+64],0; je .done; mov rcx,[rsp+88]; mov edx,536870917; xor r8d,r8d; lea r9,[rsp+104]; lea rax,[rsp+68]; mov [rax],4; mov [rsp+32],rax; mov qword [rsp+40],0; call [WinHttpQueryHeaders]; test eax,eax; je .done; mov eax,[rsp+64]; cmp eax,[rsp+104]; jl near .end; .done: mov eax,[rsp+100]; mov rcx,[rbp+128]; mov [rcx],eax"
+    assemble state,".end: mov rcx,[rbp+128]; cmp [rcx],err; jne .close; mov rcx,[rbp+112]; cmp rcx,2; jb .close; mov [rcx],0; .close: mov rcx,[rsp+88]; call closeWeb; mov rcx,[rsp+80]; call closeWeb; mov rcx,[rsp+72]; call closeWeb"
+    assemble state,"mov rcx,[rsp+168]; test rcx,rcx; je .left; call freeMemory; .left: lea rsp,[rbp-32]; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret"
+  routine state,"wideText",yes
+  -- copies the text at rcx to rdi, with 2 bytes for each char and a 0 at the end. rax is where it starts
+  i yes assemble state,"mov rax,rdi; cmp rcx,2; jb .done; mov edx,[rcx]; .next: dec edx; js .done; mov r8d,[rcx+4]; add rcx,4; cmp r8d,err; jge .next; movzx r8d,r8b; movzx r8d,byte [asciiOf+r8]; cmp r8d,10; jne .plain; mov [rdi],13; add rdi,2; .plain: mov [rdi],r8d; add rdi,2; jmp .next; .done: mov [rdi],0; add rdi,2; ret"
+  routine state,"closeWeb",yes
+  i yes assemble state,"test rcx,rcx; je .end; push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; call [WinHttpCloseHandle]; leave; .end: ret"
+
 --| the other commands
 addCommandRoutines state::compiler:
   s yes #bool
@@ -8599,7 +8635,8 @@ addCoreRoutines state::compiler:
 --| what the routines remember, the text they show and what they need from Windows
 addRemembered state::compiler:
   s yes #bool
-  space state,"outCount,isTerminal,exitCode,saidSkipped,inAt,inCount,readWell,askReady,keyCount,winReady,winWide,winHigh,winFree,winHolds,memorySlot,saidDraw,saidNone,saidKey",4
+  s agent="Haltron" #[char,10]
+  space state,"outCount,isTerminal,exitCode,saidSkipped,inAt,inCount,readWell,askReady,keyCount,winReady,winWide,winHigh,winFree,winHolds,memorySlot,saidDraw,saidNone,saidKey,saidWay",4
   space state,"testName,pool,tooShort,stackEnd,outHandle,inHandle,seed,pump,win,winPixels,winAt,nextTime,program",8
   space state,"block",16
   space state,"poolSettings",72
@@ -8607,6 +8644,7 @@ addRemembered state::compiler:
   space state,"in",65536
   space state,"typed",65536
   space state,"nameRoom",1024
+  space state,"webRoom",8192
   space state,"wordRoom",416
   space state,"keys",260
   space state,"winDown",256
@@ -8630,6 +8668,7 @@ addRemembered state::compiler:
   words state,"noneWords","[h and m need a window]\n"
   words state,"keyWords","[there is no key called "
   words state,"keyEndWords","]\n"
+  words state,"wayWords","[webRequest needs https or http]\n"
   -- which byte each char is in a file, and the other way around
   table state,"asciiOf",yes
   i yes foreach char in 0..256:
@@ -8637,6 +8676,12 @@ addRemembered state::compiler:
   table state,"charOf",yes
   i yes foreach char in state.bytes:
       s state.data[state.data.len]=state.bytes[char]
+  -- what websites see as the name of the program, with 2 bytes for each letter
+  table state,"agentWords",yes
+  i yes foreach letter in agent:
+      s state.data[state.data.len]=letter
+      addBytes state,state.data,0,1
+    addBytes state,state.data,0,2
   table state,"keyNames",yes
   i yes addKey state,"left",37
     addKey state,"up",38
@@ -8652,12 +8697,13 @@ addRemembered state::compiler:
     addKey state,"escape",27
     addBytes state,state.data,0,1
   addFrom state,"kernel32.dll","GetProcessHeap,GetModuleHandleA,HeapAlloc,HeapFree,GetStdHandle,GetFileType,WriteFile,ReadFile,CreateFileA,CloseHandle,GetLastError,GetTempPathA,GetTempFileNameA,MoveFileExA,ExitProcess,Sleep,GetConsoleMode,SetConsoleMode,QueryPerformanceCounter,QueryPerformanceFrequency"
-  addFrom state,"kernel32.dll","CreateThreadpool,SetThreadpoolStackInformation,SetThreadpoolThreadMaximum,CreateThreadpoolWork,SubmitThreadpoolWork,WaitForThreadpoolWorkCallbacks,CloseThreadpoolWork,GetActiveProcessorCount,TlsAlloc,TlsGetValue,TlsSetValue"
+  addFrom state,"kernel32.dll","CreateThreadpool,SetThreadpoolStackInformation,SetThreadpoolThreadMaximum,CreateThreadpoolWork,SubmitThreadpoolWork,WaitForThreadpoolWorkCallbacks,CloseThreadpoolWork,GetActiveProcessorCount,TlsAlloc,TlsGetValue,TlsSetValue,GetTickCount64"
   addFrom state,"ucrtbase.dll","pow,fmod,strtod,__stdio_common_vsprintf,_configure_narrow_argv,__p___argc,__p___argv,_kbhit,_getch"
   addFrom state,"user32.dll","DestroyWindow,SystemParametersInfoA,AdjustWindowRect,CreateWindowExA,ShowWindow,SetForegroundWindow,LoadCursorA,SetProcessDPIAware,RegisterClassA,PeekMessageA,TranslateMessage,DispatchMessageA,BeginPaint,EndPaint,SetCursor,DefWindowProcA,GetClientRect,GetWindowLongA,GetWindowPlacement"
   addFrom state,"user32.dll","MonitorFromWindow,GetMonitorInfoA,SetWindowLongA,SetWindowPos,SetWindowPlacement,GetDC,ReleaseDC,VkKeyScanA,GetForegroundWindow,GetCursorPos,ClientToScreen,SetCursorPos"
   addFrom state,"gdi32.dll","SetStretchBltMode,StretchDIBits,PatBlt"
   addFrom state,"winmm.dll","timeBeginPeriod"
+  addFrom state,"winhttp.dll","WinHttpOpen,WinHttpSetOption,WinHttpSetTimeouts,WinHttpConnect,WinHttpOpenRequest,WinHttpAddRequestHeaders,WinHttpSendRequest,WinHttpReceiveResponse,WinHttpQueryHeaders,WinHttpQueryDataAvailable,WinHttpReadData,WinHttpCloseHandle"
 
 --| adds the name of a key and its number to the data
 addKey state::compiler,name::[char],number::int:
@@ -8779,6 +8825,9 @@ addLanguage state::compiler:
   --| `writeFile "a.txt",text,ok`
   --| Puts all of `text` in a file, replacing what was there. `ok` is `false` if it can't be written.
   addCommand state,"writeFile",(4,4,3),(false,false,true)
+  --| `webRequest "GET","https","api.site.com","/users",headers,text,answer,status`
+  --| Asks a website for something. First comes what to do, like `"GET"` or `"POST"`, then `"https"` or `"http"`, the site and the endpoint. `headers` and `text` get sent along, and `""` is for none. Each header is a line, like `"X-Key: 5\nAccept: text/plain"`. A site can have a port, like `"localhost:8080"`. What it says goes in `answer`. If it doesn't all fit, the rest is left out. `status` is the site's number for how it went: 200 is good, 404 is not found, and 301 or 302 is a page that moved, which isn't followed. It's `err` if there was no answer, it got cut off or it took more than a minute.
+  addCommand state,"webRequest",(4,4,4,4,4,4,4,0),(false,false,false,false,false,false,true,true)
   --| `cls`
   --| Clears the terminal.
   addCommand state,"cls",noTypes,noChanges
