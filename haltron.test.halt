@@ -1080,6 +1080,72 @@ emptyPages:
   print picture,ok
   a ok=false "empty rows"
 
+imageFailure:
+  s image=((12,34),(56,78)) #[[int,2],2]
+  s ok #bool
+  readImage "no/such/file.png",image,ok
+  a ok=false&image.len=0 "failed loads clear the image"
+
+vertexLayouts:
+  s p=(1.0,2.0,4.0,0.25,0.75),out #[float,5]
+  s rows #[[float,5],2]
+  s axes #[[float,2],5]
+  store3D rows,1,false,p
+  store3D axes,1,true,p
+  a rows[1][2]=4.0&axes[2][1]=4.0 "both layouts store z"
+  vertex3D rows,1,false,out
+  a out[0]=1.0&out[4]=0.75 "by vertex"
+  vertex3D axes,1,true,out
+  a out[0]=1.0&out[4]=0.75 "by axis"
+  vertex3D axes,2,true,out
+  a out.len=0 "no wrapped vertex"
+  rotate3D p,2,1.5707963,out
+  a out[0]<-1.99&out[0]>-2.01&out[1]>0.99 "quarter turn"
+  s matrix=((1.0,0.0,0.0,2.0),(0.0,1.0,0.0,3.0),(0.0,0.0,1.0,4.0)) #[[float,4],3]
+  transform3D p,matrix,out
+  a out[0]=3.0&out[1]=5.0&out[2]=8.0&out[4]=0.75 "matrix and UV"
+  s ok #bool
+  project3D p,10.0,20.0,8.0,0.1,out,ok
+  a ok&out[0]=12.0&out[1]=16.0&out[2]=4.0&out[3]=0.25 "projection"
+  project3D p,10.0,20.0,8.0,5.0,out,ok
+  a ok=false&out.len=0 "behind near plane"
+
+triangles:
+  s a=(0.0,0.0,1.0,0.0,0.0),b=(4.0,0.0,4.0,1.0,0.0),c=(0.0,4.0,4.0,0.0,1.0) #[float,5]
+  s polygon #[[float,5],4]
+  clipNear a,b,c,2.0,polygon
+  a polygon.len=4&polygon[0][2]=2.0&polygon[1][2]=2.0 "clipped quad"
+  s screen #[[int,4],4]
+  s depths #[[float,4],4]
+  s image=((11,22),(33,44)) #[[int,2],2]
+  drawTriangle screen,null,a,b,c,image,affine
+  a screen[0][2]=22&screen[3][3]=null "affine UV and bounds"
+  drawTriangle screen,depths,a,b,c,image,perspective
+  a screen[0][2]=11&depths[0][2]>0 "perspective UV and depth"
+  s a[2]=8.0,b[2]=8.0,c[2]=8.0
+  drawTriangle screen,depths,a,b,c,77,none
+  a screen[0][2]=11 "nearer pixel wins"
+  drawTriangle screen,null,a,b,c,77
+  a screen[0][2]=77 "flat color without depth"
+  s depths=null,image[0][0]=null
+  drawTriangle screen,depths,a,b,c,image,affine
+  a screen[0][0]=77&depths[0][0]=null "transparent pixels leave depth alone"
+  drawTriangle screen,null,a,a,a,99
+  a screen[0][0]=77 "degenerate triangle"
+
+mapperCalls:
+  s state #compiler
+  s at #int
+  s state.fileName="x.halt",state.source="custom a::[float],b::[float],c::[float],wa::float,wb::float,wc::float,params::[float],u::float,v::float:\n  s u=params[0],v=wb\nmain:\n  s p=(0.0,0.0,1.0) #[float,3]\n  s pixels,tex #[[int,2],2]\n  drawTriangle pixels,null,p,p,p,tex,custom,(0.0,1.0)\n"
+  setUp state
+  readLines state
+  compileLines state
+  a state.error="" "custom mapper failed: ",state.error
+  findSub state,"affine",at
+  a at<0 "unused affine mapping"
+  findSub state,"perspective",at
+  a at<0 "unused perspective mapping"
+
 filesAndColors:
   s text="old" #[char,10]
   s ok #bool

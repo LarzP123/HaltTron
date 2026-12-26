@@ -7178,7 +7178,7 @@ addTests state::compiler:
 addMarks state::compiler:
   s mark,number=0 #int
   foreach sub in state.subs:
-    i sub.line<state.firstTest foreach line in state.lines[sub.line..state.lines[sub.line].end]:
+    i sub.line<state.firstTest&state.lines[sub.line].number>0 foreach line in state.lines[sub.line..state.lines[sub.line].end]:
         -- a line in the file can be more than one line here
         i line.number!=number newLabel state,mark
           s number=line.number
@@ -8682,6 +8682,19 @@ addDialogRoutines state::compiler:
 --| the other commands
 addCommandRoutines state::compiler:
   s yes #bool
+  routine state,"sinCosCommand",yes
+  -- Read radians before writing either result, so an output can be the input.
+  i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,48; and rsp,-16; mov rcx,[rbp+16]; mov eax,[rcx]; mov [rsp+32],eax; and eax,null; cmp eax,2139095040; jae .bad; cvtss2sd xmm0,[rsp+32]; call [sin]; call toSingle; mov rcx,[rbp+32]; movss [rcx],xmm0; cvtss2sd xmm0,[rsp+32]; call [cos]; call toSingle; mov rcx,[rbp+48]; movss [rcx],xmm0; leave; ret; .bad: mov rcx,[rbp+32]; mov [rcx],err; mov rcx,[rbp+48]; mov [rcx],err; leave; ret"
+  routine state,"readImageCommand",yes
+  -- Decode into 32 bit ARGB. Check both capacities before writing any pixels.
+  i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; sub rsp,208; and rsp,-16; mov rax,[rbp+48]; mov [rax],0; mov rbx,[rbp+32]; cmp rbx,2; jb near .end; mov [rbx],0; mov rcx,[rbp+16]; call fileName; test rax,rax; je near .end; mov rcx,[rbp+16]; cmp r8d,[rcx]; jne near .end; mov rdi,imageName; call wideText"
+    -- GdiplusStartupInput at 64, token at 88, image at 96, Rect at 112 and BitmapData at 128.
+    assemble state,"lea rcx,[rsp+88]; lea rdx,[rsp+64]; mov qword [rdx],1; mov qword [rdx+8],0; mov qword [rdx+16],0; xor r8d,r8d; call [GdiplusStartup]; test eax,eax; jne near .end; mov rcx,imageName; lea rdx,[rsp+96]; call [GdipCreateBitmapFromFile]; test eax,eax; jne near .stop"
+    assemble state,"mov rcx,[rsp+96]; lea rdx,[rsp+120]; call [GdipGetImageWidth]; test eax,eax; jne near .free; mov rcx,[rsp+96]; lea rdx,[rsp+124]; call [GdipGetImageHeight]; test eax,eax; jne near .free; mov rax,[rbp+40]; mov esi,[rsp+124]; cmp esi,[rax+16]; ja near .free; mov rax,[rax+24]; mov edi,[rsp+120]; cmp edi,[rax+16]; ja near .free; test esi,esi; jle near .free; test edi,edi; jle near .free"
+    assemble state,"mov rcx,[rsp+96]; lea rdx,[rsp+112]; mov qword [rdx],0; mov r8d,1; mov r9d,2498570; lea rax,[rsp+128]; mov [rsp+32],rax; call [GdipBitmapLockBits]; test eax,eax; jne near .free"
+    -- Scan0 is the first row. The signed stride also handles bottom-up images.
+    assemble state,"mov rax,[rbp+40]; mov rax,[rax+24]; mov r10d,[rax+8]; movsxd r11,[rsp+136]; mov rdx,[rsp+144]; mov [rbx],esi; add rbx,4; .row: mov [rbx],edi; xor ecx,ecx; .pixel: mov eax,[rdx+rcx*4]; cmp eax,16777216; jb .transparent; and eax,16777215; jmp .store; .transparent: mov eax,null; .store: mov [rbx+rcx*4+4],eax; inc ecx; cmp ecx,edi; jl .pixel; add rdx,r11; add rbx,r10; dec esi; jne .row"
+    assemble state,"mov rcx,[rsp+96]; lea rdx,[rsp+128]; call [GdipBitmapUnlockBits]; mov rax,[rbp+48]; mov [rax],1; .free: mov rcx,[rsp+96]; call [GdipDisposeImage]; .stop: mov rcx,[rsp+88]; call [GdiplusShutdown]; .end: lea rsp,[rbp-24]; pop rdi; pop rsi; pop rbx; leave; ret"
   routine state,"toIntCommand",yes
   -- cvttss2si gives a number below every int if it doesn't fit, and only then is taking 1 off it too much
   i yes assemble state,"mov rcx,[rsp+8]; mov rdx,[rsp+24]; mov r8d,[rcx]; cvttss2si eax,[rcx]; cmp eax,1; jo .odd; .end: mov [rdx],eax; ret; .odd: mov eax,null; cmp r8d,null; je .end; mov eax,err; jmp .end"
@@ -8841,6 +8854,7 @@ addRemembered state::compiler:
   space state,"out",65536
   space state,"in",65536
   space state,"typed",65536
+  space state,"imageName",4096
   space state,"nameRoom",1024
   space state,"pickRoom",2048
   space state,"folderRoom",2048
@@ -8918,7 +8932,8 @@ addRemembered state::compiler:
   addFrom state,"kernel32.dll","CreateThreadpool,SetThreadpoolStackInformation,SetThreadpoolThreadMaximum,CreateThreadpoolWork,SubmitThreadpoolWork,WaitForThreadpoolWorkCallbacks,CloseThreadpoolWork,GetActiveProcessorCount,TlsAlloc,TlsGetValue,TlsSetValue,GetTickCount64,MultiByteToWideChar,WideCharToMultiByte,GetFullPathNameW,GlobalFree,GetConsoleWindow"
   addFrom state,"kernel32.dll","GetOverlappedResultEx,CancelIoEx,GetOverlappedResult"
   addFrom state,"kernel32.dll","LocalFree"
-  addFrom state,"ucrtbase.dll","pow,fmod,strtod,__stdio_common_vsprintf,_configure_narrow_argv,__p___argc,__p___argv,_kbhit,_getch"
+  addFrom state,"gdiplus.dll","GdiplusStartup,GdipCreateBitmapFromFile,GdipGetImageWidth,GdipGetImageHeight,GdipBitmapLockBits,GdipBitmapUnlockBits,GdipDisposeImage,GdiplusShutdown"
+  addFrom state,"ucrtbase.dll","sin,cos,pow,fmod,strtod,__stdio_common_vsprintf,_configure_narrow_argv,__p___argc,__p___argv,_kbhit,_getch"
   addFrom state,"user32.dll","DestroyWindow,SystemParametersInfoA,AdjustWindowRect,CreateWindowExA,ShowWindow,SetForegroundWindow,LoadCursorA,SetProcessDPIAware,RegisterClassA,PeekMessageA,TranslateMessage,DispatchMessageA,BeginPaint,EndPaint,SetCursor,DefWindowProcA,GetClientRect,GetWindowLongA,GetWindowPlacement"
   addFrom state,"user32.dll","MonitorFromWindow,GetMonitorInfoA,SetWindowLongA,SetWindowPos,SetWindowPlacement,GetDC,ReleaseDC,VkKeyScanA,GetForegroundWindow,GetCursorPos,ClientToScreen,SetCursorPos"
   addFrom state,"gdi32.dll","SetStretchBltMode,StretchDIBits,PatBlt,StartDocA,StartPage,EndPage,EndDoc,AbortDoc,DeleteDC,GetDeviceCaps,CreateFontA,SelectObject,DeleteObject,GetTextMetricsA,TextOutW"
@@ -9082,6 +9097,12 @@ addLanguage state::compiler:
   --| `authRequest "GET","kerberos","api.example.org","/users","",answer,status`
   --| HTTPS with the current Windows account. Use "kerberos" for Kerberos only or "negotiate" to let Windows use NTLM too. Use only trusted DNS hosts. The fifth argument is the body. Redirects aren't followed. The status is an HTTP code or err.
   addCommand state,"authRequest",(4,4,4,4,4,4,0),(false,false,false,false,false,true,true)
+  --| `readImage "tile.png",pixels,ok`
+  --| Reads an image into rows of int colors, just like d uses. PNG, JPEG, GIF and BMP (including black and white) work. Fully transparent pixels become null. If it doesn't fit or can't be read, ok is false and the array is empty.
+  addCommand state,"readImage",(4,6,3),(false,true,true)
+  --| `sinCos radians,sine,cosine`
+  --| Gives the sine and cosine of a float angle in radians. Both answers are floats.
+  addCommand state,"sinCos",(1,1,1),(false,true,true)
   --| `webRequest "GET","https","api.site.com","/users",headers,text,answer,status`
   --| Asks a website for something. First comes what to do, like `"GET"` or `"POST"`, then `"https"` or `"http"`, the site and the endpoint. `headers` and `text` get sent along, and `""` is for none. Each header is a line, like `"X-Key: 5\nAccept: text/plain"`. A site can have a port, like `"localhost:8080"`. What it says goes in `answer`. If it doesn't all fit, the rest is left out. `status` is the site's number for how it went: 200 is good, 404 is not found, and 301 or 302 is a page that moved, which isn't followed. It's `err` if there was no answer, it got cut off or it took more than a minute.
   addCommand state,"webRequest",(4,4,4,4,4,4,4,0),(false,false,false,false,false,false,true,true)
@@ -9159,8 +9180,293 @@ readTests state::compiler,file::[char],ok::bool:
   i ok s state.firstTest=state.lines.len,state.inTest=true
     readLines state
 
+-- ---------- optional graphics subroutines ----------
+
+--| Feed a library line through the normal parser. Keep its source for the cost page.
+graphicsLine state::compiler,text::[char]:
+  i state.failed HALT
+  s state.lineNumber=state.lineNumber+1
+  i state.goal="cost" addText state,state.source,"\n"
+    addText state,state.source,text
+  readLine state,text
+
+--| A user's own implementation always takes precedence.
+hasGraphicsName state::compiler,name::[char],found::bool:
+  s word #[char,1000]
+  s found=false
+  foreach line in state.lines:
+    i line.depth=0 firstWord line,word
+      i word=name s found=true
+        HALT
+
+--| These are ordinary HaltTron routines so calls, argument types and loop limits are checked as usual.
+graphicsHelper state::compiler,name::[char]:
+  s found #bool
+  hasGraphicsName state,name,found
+  i found HALT
+  -- Graphics helpers
+  --| `vertex3D data,index,byAxis,point`
+  --| Reads a float vertex. Use true for data[axis][index] or false for data[index][axis].
+  -- helper "vertex3D"
+  i name="vertex3D" graphicsLine state,"vertex3D data::[[float]],index::int,byAxis::bool,point::[float]:"
+    graphicsLine state,"  s temp #[float,5]"
+    graphicsLine state,"  i index<0|index=err|index=null|byAxis=err|byAxis=null s point=null"
+    graphicsLine state,"    HALT"
+    graphicsLine state,"  i byAxis foreach axis in 0..5:"
+    graphicsLine state,"      i axis<data.len&index<data[axis].len s temp[axis]=data[axis][index]"
+    graphicsLine state,"  e i index<data.len s temp=data[index]"
+    graphicsLine state,"  s point=temp"
+  --| `store3D data,index,byAxis,point`
+  --| Writes a vertex using the same two layouts as vertex3D.
+  -- helper "store3D"
+  i name="store3D" graphicsLine state,"store3D data::[[float]],index::int,byAxis::bool,point::[float]:"
+    graphicsLine state,"  s temp=point #[float,5]"
+    graphicsLine state,"  i index<0|index=err|index=null|byAxis=err|byAxis=null HALT"
+    graphicsLine state,"  i byAxis i data.max<temp.len|index>=data[0].max HALT"
+    graphicsLine state,"    foreach axis in 0..5:"
+    graphicsLine state,"      i axis<temp.len s data[axis][index]=temp[axis]"
+    graphicsLine state,"  e i index<data.max&temp.len<=data[0].max s data[index]=temp"
+  --| `rotate3D point,axis,radians,result`
+  --| Rotates around x (0), y (1) or z (2), preserving UVs.
+  -- helper "rotate3D"
+  i name="rotate3D" graphicsLine state,"rotate3D point::[float],axis::int,radians::float,result::[float]:"
+    graphicsLine state,"  s temp=point #[float,5]"
+    graphicsLine state,"  i axis<0|axis>2|axis=null|axis=err|temp.len<3 s result=null"
+    graphicsLine state,"    HALT"
+    graphicsLine state,"  s first=(axis+1)%3,second=(axis+2)%3 #int"
+    graphicsLine state,"  s sn,cs,a=temp[first],b=temp[second] #float"
+    graphicsLine state,"  sinCos radians,sn,cs"
+    graphicsLine state,"  s temp[first]=a*cs-b*sn,temp[second]=a*sn+b*cs"
+    graphicsLine state,"  s result=temp"
+  --| `project3D point,centerX,centerY,focal,nearZ,result,visible`
+  --| Projects toward positive z with focal length in pixels. Keeps z and UVs. Invisible points give empty results.
+  -- helper "project3D"
+  i name="project3D" graphicsLine state,"project3D point::[float],centerX::float,centerY::float,focal::float,nearZ::float,result::[float],visible::bool:"
+    graphicsLine state,"  s temp=point #[float,5]"
+    graphicsLine state,"  s visible=false"
+    graphicsLine state,"  i temp.len<3|temp[2]<=0|temp[2]<nearZ|nearZ=null|nearZ=err s result=null"
+    graphicsLine state,"    HALT"
+    graphicsLine state,"  s scale=focal/temp[2] #float"
+    graphicsLine state,"  s temp[0]=centerX+temp[0]*scale,temp[1]=centerY-temp[1]*scale"
+    graphicsLine state,"  i temp[0]=err|temp[1]=err|temp[0]=null|temp[1]=null s result=null"
+    graphicsLine state,"    HALT"
+    graphicsLine state,"  i result.max<temp.len s result=null"
+    graphicsLine state,"    HALT"
+    graphicsLine state,"  s result=temp,visible=true"
+  --| `clipNear a,b,c,nearZ,polygon`
+  --| Clips a triangle before projection. Use four rows of five floats for the result.
+  -- helper "clipNear"
+  i name="clipNear" graphicsLine state,"clipNear a::[float],b::[float],c::[float],nearZ::float,polygon::[[float]]:"
+    graphicsLine state,"  s corners=(a,b,c) #[[float,5],3]"
+    graphicsLine state,"  s polygon=null"
+    graphicsLine state,"  i nearZ<=0|nearZ=null|nearZ=err|polygon.max<4|polygon[0].max<5 HALT"
+    graphicsLine state,"  foreach corner in corners:"
+    graphicsLine state,"    i corner.len<3|corner[2]=null|corner[2]=err HALT"
+    graphicsLine state,"  foreach index in 0..3:"
+    graphicsLine state,"    s prev=corners[(index+2)%3],next=corners[index] #[float,5]"
+    graphicsLine state,"    i (prev[2]<nearZ&next[2]>nearZ)|(prev[2]>nearZ&next[2]<nearZ) s t=(nearZ-prev[2])/(next[2]-prev[2]) #float"
+    graphicsLine state,"      s hit #[float,5]"
+    graphicsLine state,"      foreach axis in 0..5:"
+    graphicsLine state,"        i axis<prev.len&axis<next.len s hit[axis]=prev[axis]+(next[axis]-prev[axis])*t"
+    graphicsLine state,"      s hit[2]=nearZ,polygon[polygon.len]=hit"
+    graphicsLine state,"    i next[2]>=nearZ s polygon[polygon.len]=next"
+  --| `affine a,b,c,wa,wb,wc,params,u,v`
+  --| Interpolates texture coordinates with screen weights.
+  -- helper "affine"
+  i name="affine" graphicsLine state,"affine a::[float],b::[float],c::[float],wa::float,wb::float,wc::float,params::[float],u::float,v::float:"
+    graphicsLine state,"  s u=a[3]*wa+b[3]*wb+c[3]*wc,v=a[4]*wa+b[4]*wb+c[4]*wc"
+  --| `perspective a,b,c,wa,wb,wc,params,u,v`
+  --| Interpolates texture coordinates using the reciprocal depth at each corner.
+  -- helper "perspective"
+  i name="perspective" graphicsLine state,"perspective a::[float],b::[float],c::[float],wa::float,wb::float,wc::float,params::[float],u::float,v::float:"
+    graphicsLine state,"  s pa=wa/a[2],pb=wb/b[2],pc=wc/c[2] #float"
+    graphicsLine state,"  s sum=pa+pb+pc #float"
+    graphicsLine state,"  s u=(a[3]*pa+b[3]*pb+c[3]*pc)/sum,v=(a[4]*pa+b[4]*pb+c[4]*pc)/sum"
+  --| `sampleTexture image,u,v,color`
+  --| Reads a color using normalized coordinates clamped to the image, starting at the top left.
+  -- helper "sampleTexture"
+  i name="sampleTexture" graphicsLine state,"sampleTexture image::[[int]],u::float,v::float,color::int:"
+    graphicsLine state,"  s color=null"
+    graphicsLine state,"  i image.len=0|u=null|v=null|u=err|v=err HALT"
+    graphicsLine state,"  s xPos,yPos #int"
+    graphicsLine state,"  toInt v*image.len,yPos"
+    graphicsLine state,"  s:v<=0 yPos=0"
+    graphicsLine state,"  s:v>=1 yPos=image.len-1"
+    graphicsLine state,"  i image[yPos].len=0 HALT"
+    graphicsLine state,"  toInt u*image[yPos].len,xPos"
+    graphicsLine state,"  s:u<=0 xPos=0"
+    graphicsLine state,"  s:u>=1 xPos=image[yPos].len-1"
+    graphicsLine state,"  s color=image[yPos][xPos]"
+  --| `weights3D a,b,c,px,py,wa,wb,wc`
+  --| Computes barycentric weights at a projected point.
+  -- helper "weights3D"
+  i name="weights3D" graphicsLine state,"weights3D a::[float],b::[float],c::[float],px::float,py::float,wa::float,wb::float,wc::float:"
+    graphicsLine state,"  s det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]) #float"
+    graphicsLine state,"  s wa=((b[1]-c[1])*(px-c[0])+(c[0]-b[0])*(py-c[1]))/det"
+    graphicsLine state,"  s wb=((c[1]-a[1])*(px-c[0])+(a[0]-c[0])*(py-c[1]))/det"
+    graphicsLine state,"  s wc=1.0-wa-wb"
+  --| `pixelRange first,second,third,size,low,high`
+  --| Finds the screen bounds of one axis, excluding high.
+  -- helper "pixelRange"
+  i name="pixelRange" graphicsLine state,"pixelRange first::float,second::float,third::float,size::int,low::int,high::int:"
+    graphicsLine state,"  s small=first,big=first #float"
+    graphicsLine state,"  s:second<small small=second"
+    graphicsLine state,"  s:third<small small=third"
+    graphicsLine state,"  s:second>big big=second"
+    graphicsLine state,"  s:third>big big=third"
+    graphicsLine state,"  s:small<0 small=0"
+    graphicsLine state,"  s:big<0 big=0"
+    graphicsLine state,"  s:small>size small=size"
+    graphicsLine state,"  s:big>size big=size"
+    graphicsLine state,"  toInt small,low"
+    graphicsLine state,"  toInt big,high"
+    graphicsLine state,"  s:high<size high=high+1"
+  --| `transform3D point,matrix,result`
+  --| Transforms a vertex with three rows of four floats, including translation in column four.
+  -- helper "transform3D"
+  i name="transform3D" graphicsLine state,"transform3D point::[float],matrix::[[float]],result::[float]:"
+    graphicsLine state,"  s temp=point #[float,5]"
+    graphicsLine state,"  i temp.len<3|matrix.len<3 s result=null"
+    graphicsLine state,"    HALT"
+    graphicsLine state,"  foreach row in 0..3:"
+    graphicsLine state,"    i matrix[row].len<4 s result=null"
+    graphicsLine state,"      HALT"
+    graphicsLine state,"    s temp[row]=matrix[row][0]*point[0]+matrix[row][1]*point[1]+matrix[row][2]*point[2]+matrix[row][3]"
+    graphicsLine state,"  s result=temp"
+
+--| Specialize once per mapper and depth choice. A direct call keeps the callback in the call graph.
+triangleBody state::compiler,name::[char],mapper::[char],depth::bool:
+  --| `drawTriangle screen,depth,a,b,c,image,mapper,params`
+  --| Draws three projected vertices. Pass null to skip depth testing. The mapper is affine, perspective or your own subroutine. The float parameters are optional. For solid color replace image,mapper,params with a color.
+  -- helper "drawTriangle"
+  s text=name #[char,1000]
+  concat text," screen::[[int]],"
+  i depth concat text,"depths::[[float]],"
+  concat text,"a::[float],b::[float],c::[float],"
+  i mapper="none" concat text,"color::int:"
+  e concat text,"image::[[int]],params::[float]:"
+  graphicsLine state,text
+  graphicsLine state,"  i a.len<3|b.len<3|c.len<3|a[2]<=0|b[2]<=0|c[2]<=0 HALT"
+  graphicsLine state,"  i a[2]=err|a[2]=null|b[2]=err|b[2]=null|c[2]=err|c[2]=null HALT"
+  graphicsLine state,"  i screen.max>32768|screen[0].max>32768 HALT"
+  i depth graphicsLine state,"  i depths.max<screen.max|depths[0].max<screen[0].max HALT"
+  graphicsLine state,"  s x0,x1,y0,y1 #int"
+  graphicsLine state,"  pixelRange a[0],b[0],c[0],screen[0].max,x0,x1"
+  graphicsLine state,"  pixelRange a[1],b[1],c[1],screen.max,y0,y1"
+  graphicsLine state,"  foreach row in y0..y1 32768:"
+  graphicsLine state,"    foreach col in x0..x1 32768:"
+  graphicsLine state,"      s wa,wb,wc #float"
+  graphicsLine state,"      weights3D a,b,c,col+0.5,row+0.5,wa,wb,wc"
+  graphicsLine state,"      i wa>=0&wb>=0&wc>=0 s z=1.0/(wa/a[2]+wb/b[2]+wc/c[2]) #float"
+  i depth graphicsLine state,"        i z>0&(depths[row][col]=null|z<depths[row][col]) s pixel=null #int"
+  i depth=false graphicsLine state,"        i z>0 s pixel=null #int"
+  i mapper="none" graphicsLine state,"          s pixel=color"
+  i mapper!="none" graphicsLine state,"          s u,v #float"
+  i mapper!="none" s text="          "
+    concat text,mapper
+    concat text," a,b,c,wa,wb,wc,params,u,v"
+    graphicsLine state,text
+  i mapper!="none" graphicsLine state,"          sampleTexture image,u,v,pixel"
+  graphicsLine state,"          i pixel!=null&pixel!=err s screen[row][col]=pixel"
+  i depth graphicsLine state,"            s depths[row][col]=z"
+
+--| Keep generated names out of the way of the program's own declarations.
+freeTriangleName state::compiler,name::[char]:
+  s found #bool
+  foreach suffix in 0..5001:
+    s name="drawTriangle_"
+    addNumber name,suffix
+    hasGraphicsName state,name,found
+    i found=false HALT
+  fail state,"too many subroutines"
+
+--| drawTriangle screen,depth,a,b,c,color,none or drawTriangle screen,depth,a,b,c,image,mapper,params
+bindTriangle state::compiler,line::line,mappers::[[char,60]],withDepth::[bool],names::[[char,60]]:
+  s parts #[[char,1000],12]
+  s at=-1,index=0,number=state.lineNumber #int
+  s found,depth #bool
+  s mapper,name #[char,60]
+  s text #[char,1000]
+  pointAt state,line
+  openLine state,line
+  i state.words.len=2 splitText state,state.words[1],',',parts
+  i parts.len<6|parts.len>8 fail state,"drawTriangle needs screen,depth,a,b,c,color or screen,depth,a,b,c,image,mapper,params"
+    HALT
+  s mapper="none",depth=parts[1]!="null"
+  i parts.len>=7 checkWord state,parts[6]
+    i state.failed HALT
+    s mapper=parts[6]
+  i mapper="none"&parts.len=8 fail state,"none takes a color and no mapper parameters"
+    HALT
+  i mapper!="none"&mapper!="affine"&mapper!="perspective" hasGraphicsName state,mapper,found
+    i found=false failWith state,"there is no texture mapper called %",(mapper)
+      HALT
+  s state.lineNumber=number
+  foreach other in mappers:
+    s:other=mapper&withDepth[index]=depth at=index
+    s index=index+1
+  i at<0 s at=mappers.len
+    i at>=mappers.max fail state,"too many different triangle mappers"
+      HALT
+    s name="drawTriangle_"
+    s:depth name="drawTriangleZ_"
+    i name.len+mapper.len<name.max concat name,mapper
+    e addNumber name,at
+    hasGraphicsName state,name,found
+    i found freeTriangleName state,name
+    s mappers[at]=mapper,withDepth[at]=depth,names[at]=name
+    triangleBody state,name,mapper,depth
+  s text=names[at]
+  addText state,text," "
+  addText state,text,parts[0]
+  foreach part in 1..6:
+    i part!=1|depth addText state,text,","
+      addText state,text,parts[part]
+  i mapper!="none" addText state,text,","
+    i parts.len=8 addText state,text,parts[7]
+    e addText state,text,"(0.0,0.0)"
+  s line.text=text
+
+--| Swap the test and library blocks without copying the entire program.
+reverseLines state::compiler,start::int,finish::int:
+  s last=finish-1 #int
+  s saved #line
+  foreach index in start..finish 50000:
+    i index>=last HALT
+    s saved=state.lines[index],state.lines[index]=state.lines[last],state.lines[last]=saved,last=last-1
+
+--| Include only the routines referenced by the program or another included routine.
+addGraphics state::compiler:
+  s word #[char,1000]
+  s mappers,names #[[char,60],256]
+  s withDepth #[bool,256]
+  s ownTriangle,checked=false #bool
+  foreach index in 0..50000:
+    i index>=state.lines.len|state.failed HALT
+    i state.lines[index].depth>0 firstWord state.lines[index],word
+      i word="drawTriangle" i checked=false hasGraphicsName state,word,ownTriangle
+          s checked=true
+        i ownTriangle=false bindTriangle state,state.lines[index],mappers,withDepth,names
+      e i word="vertex3D"|word="store3D"|word="rotate3D"|word="project3D"|word="clipNear"|word="affine"|word="perspective"|word="sampleTexture"|word="weights3D"|word="pixelRange"|word="transform3D" graphicsHelper state,word
+
+--| Library routines belong to the program, even if only a test calls them.
+prepareGraphics state::compiler:
+  s original=state.lines.len #int
+  addGraphics state
+  i state.failed|state.lines.len=original|state.firstTest=null HALT
+  reverseLines state,state.firstTest,original
+  reverseLines state,original,state.lines.len
+  reverseLines state,state.firstTest,state.lines.len
+  s finish=state.lines.len #int
+  foreach index in state.firstTest..finish 50000:
+    s state.lines[index].place=index
+    s:index<state.firstTest+state.lines.len-original state.lines[index].number=0
+  s state.firstTest=state.firstTest+state.lines.len-original
+
+
 --| compiles the lines that were read
 compileLines state::compiler:
+  i state.failed=false prepareGraphics state
   i state.failed=false checkLines state
   i state.failed=false findDeclarations state
   i state.failed=false findChanges state
