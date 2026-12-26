@@ -995,6 +995,22 @@ randomNumbers:
   j null,1,n
   q n=err "from null"
 
+webRequests:
+  s answer="old" #[char,10]
+  s status=200 #int
+  -- none of these get as far as the internet
+  webRequest "GET","https","","/","","",answer,status
+  q status=err "no site"
+  q answer="" "the old answer should be gone"
+  webRequest "GET","https","localhost:99999","/","","",answer,status
+  q status=err "a port that's too big"
+  webRequest "GET","http","localhost:80a","/","","",answer,status
+  q status=err "a port with a letter"
+  webRequest "GET","http","https://localhost","/","","",answer,status
+  q status=err "https:// in the site"
+  webRequest "POST","https","localhost","/","not a header","text",answer,status
+  q status=err "a header without a :"
+
 filesAndColors:
   s text="old" #[char,10]
   s ok #bool
@@ -1025,6 +1041,7 @@ refusedPrograms:
   s cases[cases.len]=("main:\n  Halt\n","x.halt:2: Halt has the wrong capitals. It's HALT")
   s cases[cases.len]=("main:\n  W 1\n","x.halt:2: W has the wrong capitals. It's w")
   s cases[cases.len]=("main:\n  readfile 1\n","x.halt:2: readfile has the wrong capitals. It's readFile")
+  s cases[cases.len]=("main:\n  webrequest 1\n","x.halt:2: webrequest has the wrong capitals. It's webRequest")
   s cases[cases.len]=("main:\n  CLS\n","x.halt:2: CLS has the wrong capitals. It's cls")
   s cases[cases.len]=("main:\n  Foreach x in 0..3:\n    w 1\n","x.halt:2: Foreach has the wrong capitals. It's foreach")
   s cases[cases.len]=("myThing:\n  w 1\nmain:\n  mything\n","x.halt:4: mything has the wrong capitals. It's myThing")
@@ -1181,7 +1198,7 @@ refusedPrograms:
     q start=one.error one.program,"should say ",one.error,", but it says ",state.error
 
 takenNames:
-  s words=("w","r","y","j","z","k","g","d","h","m","c","s","i","q","HALT","cls","x","clobber","startsWith","find","int","null","foreach") #[[char,10],30]
+  s words=("w","r","y","j","z","k","g","d","h","m","c","s","i","q","HALT","cls","x","clobber","startsWith","find","webRequest","int","null","foreach") #[[char,10],30]
   foreach word in words:
     s text,wanted #[char,200]
     concat text,word
