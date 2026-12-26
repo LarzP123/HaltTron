@@ -74,7 +74,7 @@ Most commands are one lowercase letter. They only count at the start of a line o
 | `k letter` | The key being pressed. |
 | `g` `d` `c` | Opens a window, draws in it, mixes a color. |
 | `h` `m` | Is a key held down, and how far the mouse moved. |
-| `q sum=5 "it should be 5"` | Checks something in a test. |
+| `a sum=5 "it should be 5"` | Assert. Checks something in a test. |
 | `HALT` | Leaves the subroutine. In `main` that ends the program. It's the only word in capitals. |
 
 A switch goes anywhere a value goes. They can go inside each other too. A switch runs to the end of the line, so it needs brackets if something comes after it:
@@ -287,12 +287,12 @@ Tests go in their own file with the same name, so the tests for `math.halt` are 
 factorialWorks:
   s result #int
   factorial 5,result
-  q result=120 "5! should be 120, not ",result
+  a result=120 "5! should be 120, not ",result
   factorial 0,result
-  q result=1 "0! should be 1"
+  a result=1 "0! should be 1"
 ```
 
-Every subroutine in it is a test. It sets up what it needs, and only calls subroutines of `math.halt`. `q` checks a condition. The file has no main: running it runs every test. If they all pass, it writes nothing. If a condition isn't `true`, it writes the line, the name of the test and the text after the condition:
+Every subroutine in it is a test. It sets up what it needs, and only calls subroutines of `math.halt`. `a` asserts a condition. The file has no main: running it runs every test. If they all pass, it writes nothing. If a condition isn't `true`, it writes the line, the name of the test and the text after the condition:
 
 ```
 math.test.halt:4: factorialWorks: 5! should be 120, not 24
