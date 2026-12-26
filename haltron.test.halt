@@ -995,6 +995,54 @@ randomNumbers:
   j null,1,n
   a n=err "from null"
 
+accountNames:
+  s tiny="x" #[char,1]
+  windowsAccount tiny
+  a tiny="" "don't truncate an account"
+
+groupChecks:
+  s member=false #bool
+  inGroup "S-1-1-0",member
+  a member=true|member=false "Everyone can be restricted"
+  inGroup "S-1-5-21-1-2-3-429496",member
+  a member=false "unrelated SID"
+  inGroup "S-invalid",member
+  a member=err "invalid SID"
+  inGroup "",member
+  a member=err "empty group"
+
+closedServer:
+  s ok=true #bool
+  s target="old" #[char,80]
+  httpsClose
+  httpsListen "http://localhost:8443/","kerberos",ok
+  a ok=false "require https"
+  httpsListen "https://localhost:8443/","basic",ok
+  a ok=false "unsupported authentication"
+  httpsListen "https://+:8443/","kerberos",ok
+  a ok=false "no wildcard host"
+  httpsListen "https://*:8443/","negotiate",ok
+  a ok=false "no weak wildcard"
+  httpsGet 0,target,ok
+  a ok=err "no listener"
+  a target="" "empty target"
+  callerInGroup "S-1-1-0",ok
+  a ok=err "never fall back to the local user"
+  httpsReply 200,"test",ok
+  a ok=false "no request"
+  httpsClose
+
+authRequests:
+  s answer="old" #[char,10]
+  s status=200 #int
+  authRequest "GET","basic","localhost","/","",answer,status
+  a status=err "no unknown authentication modes"
+  a answer="" "clear the answer"
+  authRequest "GET","kerberos","localhost:99999","/","",answer,status
+  a status=err "bad port"
+  authRequest "GET","negotiate","bad@host","/","",answer,status
+  a status=err "bad host"
+
 webRequests:
   s answer="old" #[char,10]
   s status=200 #int
@@ -1010,6 +1058,27 @@ webRequests:
   a status=err "https:// in the site"
   webRequest "POST","https","localhost","/","not a header","text",answer,status
   a status=err "a header without a :"
+
+emptyPages:
+  s text #[char,10]
+  s picture #[[int,3],2]
+  s row #[int,3]
+  s ok=true #bool
+  -- there's nothing to print, so no window opens
+  print text,ok
+  a ok=false "no text"
+  s ok=true
+  print "",ok
+  a ok=false "empty text"
+  s text[0]=null,ok=true
+  print text,ok
+  a ok=false "text with only null"
+  s ok=true
+  print picture,ok
+  a ok=false "no rows"
+  s picture[0]=row,picture[1]=row,ok=true
+  print picture,ok
+  a ok=false "empty rows"
 
 filesAndColors:
   s text="old" #[char,10]
@@ -1033,7 +1102,7 @@ refusedPrograms:
   -- commands and capitals
   s cases[cases.len]=("main:\n  foo 1\n","x.halt:2: there is no command called foo")
   s cases[cases.len]=("main:\n  while 1,2\n","x.halt:2: there is no command called while")
-  s cases[cases.len]=("main:\n  print a b c\n","x.halt:2: there is no command called print")
+  s cases[cases.len]=("main:\n  show a b c\n","x.halt:2: there is no command called show")
   s cases[cases.len]=("main:\n  if true:\n    w 1\n","x.halt:2: there is no command called if")
   s cases[cases.len]=("main:\n  for x in 0..3:\n    w 1\n","x.halt:2: there is no command called for")
   s cases[cases.len]=("main:\n  stop\n","x.halt:2: there is no command called stop")
@@ -1041,7 +1110,12 @@ refusedPrograms:
   s cases[cases.len]=("main:\n  Halt\n","x.halt:2: Halt has the wrong capitals. It's HALT")
   s cases[cases.len]=("main:\n  W 1\n","x.halt:2: W has the wrong capitals. It's w")
   s cases[cases.len]=("main:\n  readfile 1\n","x.halt:2: readfile has the wrong capitals. It's readFile")
+  s cases[cases.len]=("main:\n  windowsaccount 1\n","x.halt:2: windowsaccount has the wrong capitals. It's windowsAccount")
+  s cases[cases.len]=("main:\n  calleringroup 1\n","x.halt:2: calleringroup has the wrong capitals. It's callerInGroup")
   s cases[cases.len]=("main:\n  webrequest 1\n","x.halt:2: webrequest has the wrong capitals. It's webRequest")
+  s cases[cases.len]=("main:\n  selectpath 1\n","x.halt:2: selectpath has the wrong capitals. It's selectPath")
+  s cases[cases.len]=("main:\n  selectPath \"a.txt\"\n","x.halt:2: selectPath takes 2 arguments, but this has 1")
+  s cases[cases.len]=("main:\n  s n=1 #int\n  selectPath \"a.txt\",n\n","x.halt:3: this is int but needs [char]")
   s cases[cases.len]=("main:\n  CLS\n","x.halt:2: CLS has the wrong capitals. It's cls")
   s cases[cases.len]=("main:\n  Foreach x in 0..3:\n    w 1\n","x.halt:2: Foreach has the wrong capitals. It's foreach")
   s cases[cases.len]=("myThing:\n  w 1\nmain:\n  mything\n","x.halt:4: mything has the wrong capitals. It's myThing")
@@ -1198,7 +1272,7 @@ refusedPrograms:
     a start=one.error one.program,"should say ",one.error,", but it says ",state.error
 
 takenNames:
-  s words=("w","r","y","j","z","k","g","d","h","m","c","s","i","a","HALT","cls","x","clobber","startsWith","find","webRequest","int","null","foreach") #[[char,10],30]
+  s words=("w","r","y","j","z","k","g","d","h","m","c","s","i","a","HALT","cls","x","clobber","startsWith","find","webRequest","print","selectPath","int","null","foreach") #[[char,10],30]
   foreach word in words:
     s text,wanted #[char,200]
     concat text,word
