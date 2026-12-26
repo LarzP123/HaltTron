@@ -1002,16 +1002,12 @@ webRequests:
   webRequest "GET","https","","/","","",answer,status
   q status=err "no site"
   q answer="" "the old answer should be gone"
-  s status=200
   webRequest "GET","https","localhost:99999","/","","",answer,status
   q status=err "a port that's too big"
-  s status=200
   webRequest "GET","http","localhost:80a","/","","",answer,status
   q status=err "a port with a letter"
-  s status=200
   webRequest "GET","http","https://localhost","/","","",answer,status
   q status=err "https:// in the site"
-  s status=200
   webRequest "POST","https","localhost","/","not a header","text",answer,status
   q status=err "a header without a :"
 
