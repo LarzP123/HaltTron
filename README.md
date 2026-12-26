@@ -3,20 +3,15 @@
 A small programming language with two big promises: **every program finishes**, and **nothing you write can crash**.
 
 ```elm
---| a place on the screen
-spot:
+spot:  --| a place on the screen
   x::int
   y::int
-
---| puts 1*2*...*n into result
-factorial n::int,result::int 20:
+factorial n::int,result::int 20:  --| puts 1*2*...*n into result
   s result=1
   i n>1 factorial n-1,result
     s result=result*n
-
 main:
-  s result=0 #int
-  s spots=((1,2),(3,4)) #[spot,100,together]
+  s result=0#int,spots=((1,2),(3,4))#[spot,100,together]
   factorial 5,result
   w result,'\n'           -- 120
   w 10/0,'\n'             -- err, not a crash
@@ -30,12 +25,31 @@ main:
 - **There are only subroutines.** They give things back by changing what you pass them: an argument is the thing itself, not a copy.
 - **Text is an array of chars.**
 
+## Short forms
+
+Declare several groups on one line with `s place#int,ready#bool,name#[char,40]`. A type applies to the names since the previous type, so `s x,y#int,z#float` makes two ints and a float. The old space before `#` still works. For an existing name, `s place="42"#int` still casts the text to an int. To shadow an outer name in a block, declare it first with `s place#int` and assign it on the next line.
+
+Use `HALT:done` or `w:ready "go"` for a single conditional command. Subroutine calls work the same way. Keep `i` for blocks and branches. For example, `i end=next HALT:letter=','&end>place` checks the second condition only when the first one is true.
+
+Give a new output its type right at the call, as in `toFloat 4,value#float`. Inside an expression, put `~` in the output position, as in `s n=toInt(toFloat(4,~),~)#int`. Each call gets one result slot. For an output array whose size the routine leaves open, use a direct call with a sized output.
+
+Use `s n++`, `s n--`, `s n+=2`, `s n-=2`, `s n*=2` or `s n/=2`. Keep the decrement against the name and leave a space before a comment, as in `s n-- -- one less`.
+
+`map addWord state,~ ("s","w","i","e")` runs the call once per item in order. With an array, write `map addWord state,~ names`. Here `~` stands for the current item.
+
+Use `foreach letter in text at pos:` to get the zero-based position of each item. On a slice like `text[2..5]`, positions start at 2. Both names are local to the loop. Assigning to `letter` changes the array. Assigning to `pos` only affects the current iteration.
+
+```halt
+foreach letter in text at pos:
+  w pos," ",letter,'\n'
+```
+
 ## Signs
 
 | Sign | What it's for |
 |---|---|
 | `x::int` | The type of a field or an argument. |
-| `s x=5 #int` | Makes a new variable. |
+| `s x=5#int` | Makes a new variable. |
 | `x#char` | The same bytes as another type, so `10#char` is `'a'`. Text gets read as a number, so `"42"#int` is 42. |
 | `[int,100]` | An array that fits 100 ints. |
 | `[spot,100,split]` | An array of your own type. It has to say how it's stored, `together` or `split`. |
@@ -49,7 +63,7 @@ main:
 | `a@x@b` | Xor: true if just one of them is true. |
 | `a@n@b` | Nor: true if both are false. |
 | `-- note` | A note for people. |
-| `--\| label` | Goes right above a type, a field or a subroutine, and says what it is. |
+| `--\| label` | Attaches documentation to a type, field, subroutine or command. Put it on the same line or just above. Use `--` for general notes. |
 
 ## Commands
 
@@ -88,23 +102,21 @@ A switch goes anywhere a value goes. They can go inside each other too. A switch
 ```elm
 main:
   foreach dogs in 0..4:
-    s size=x dogs 0,"no"|1,"one"|x dogs 2,"two"|"many" #[char,10]
+    s size=x dogs 0,"no"|1,"one"|x dogs 2,"two"|"many"#[char,10]
     w size,(x dogs 1," dog"|" dogs"),'\n'
 ```
 
 To leave a loop early, put the loop in its own subroutine and use `HALT` there:
 
 ```elm
---| finds where letter is in text, or -1
-whereIs text::[char],letter::char,place::int:
+whereIs text::[char],letter::char,place::int:  --| finds where letter is in text, or -1
   s place=0
   foreach other in text:
-    i other=letter HALT
+    HALT:other=letter
     s place=place+1
   s place=-1
-
 main:
-  s place #int
+  s place#int
   whereIs "hello",'l',place
   w place,'\n'               -- 2
 ```
@@ -117,19 +129,17 @@ The [docs](https://larzp123.github.io/HaltTron/words.html) list every word.
 
 ```elm
 main:
-  s account #[char,512]
-  s member #bool
+  s account#[char,512],member#bool
   windowsAccount account
   inGroup "CONTOSO\\Readers",member
-  i member=true w "Welcome ",account,'\n'
+  w:member=true "Welcome ",account,'\n'
 ```
 
 For a trusted site, use `authRequest` with a method, sign-in mode, DNS host (optionally with a port), path, body, answer and status. It always uses HTTPS, checks the certificate and doesn't follow redirects. It doesn't expose tickets to program code. Use `"kerberos"` for Kerberos only, or `"negotiate"` to allow Windows to fall back to NTLM under its intranet sign-in policy. A site can allow anonymous access, so a successful status alone doesn't prove who signed in.
 
 ```elm
 main:
-  s answer #[char,4096]
-  s status #int
+  s answer#[char,4096],status#int
   authRequest "GET","kerberos","app.example.org:8443","/hello","",answer,status
   w status,'\n',answer,'\n'
 ```
@@ -142,10 +152,9 @@ This example handles up to ten requests or timeouts. `httpsGet` waits 0 to 60000
 
 ```elm
 main:
-  s opened,ready,allowed,sent #bool
-  s target #[char,1024]
+  s opened,ready,allowed,sent#bool,target#[char,1024]
   httpsListen "https://app.example.org:8443/","kerberos",opened
-  i opened!=true HALT
+  HALT:opened!=true
   foreach attempt in 0..10:
     httpsGet 5000,target,ready
     i ready=true callerInGroup "CONTOSO\\Readers",allowed
@@ -162,12 +171,11 @@ main:
 
 ```elm
 main:
-  s letter='a' #char
-  s number=letter #int
+  s letter='a'#char,number=letter#int
   w number,'\n'              -- 10
-  s yes=number #bool
+  s yes=number#bool
   w yes,'\n'                 -- true, because it isn't 0
-  s nothing=null #int
+  s nothing=null#int
   s letter=nothing
   w letter,'\n'              -- null
 ```
@@ -189,8 +197,7 @@ So `'7'+1` is 8. Files and the screen still use normal characters, they're chang
 
 ```elm
 main:
-  s count=5 #int
-  s x,y=5 #float
+  s count=5#int,x,y=5#float
   toFloat count,x
   w x/2,' ',y/2,'\n'         -- 2.5 2.5
 ```
@@ -205,10 +212,8 @@ An array of a type you made has to say how it's stored:
 spot:
   x::int
   y::int
-
 main:
-  s near=((1,2),(3,4)) #[spot,100,together]
-  s far=near #[spot,100,split]
+  s near=((1,2),(3,4))#[spot,100,together],far=near#[spot,100,split]
   w far[1].y,'\n'            -- 4
 ```
 
@@ -223,9 +228,8 @@ A loop doesn't need two names. `Spot` with a capital is one of the `spots`:
 spot:
   x::int
   y::int
-
 main:
-  s spots=((1,2),(3,4)) #[spot,100,split]
+  s spots=((1,2),(3,4))#[spot,100,split]
   foreach Spot:
     w Spot.x+Spot.y,'\n'     -- 3 and 7
   foreach Spot.x:
@@ -250,7 +254,7 @@ Numbers and text that weren't typed are `null` and empty, and a word that doesn'
 
 ```elm
 main:
-  s screen #[[int,320],200]
+  s screen#[[int,320],200]
   g "colors",320,200
   foreach turn in 0..600:
     foreach y in 0..200:
@@ -265,9 +269,7 @@ You can resize it, and F11 makes it fill the whole screen. `d` shows at most 60 
 
 ```elm
 main:
-  s screen #[[int,160],100]
-  s x=80,y=50,moveX,moveY #int
-  s up,left,down,right,click #bool
+  s screen#[[int,160],100],x=80,y=50,moveX,moveY#int,up,left,down,right,click#bool
   g "square",160,100
   foreach turn in 0..600:
     h "w",up
@@ -295,8 +297,7 @@ main:
 
 ```elm
 main:
-  s pixels #[[int,1024],1024]
-  s ok #bool
+  s pixels#[[int,1024],1024],ok#bool
   readImage "tile.png",pixels,ok
   i ok g "Tile",pixels[0].len,pixels.len
     foreach frame in 0..300:
@@ -311,10 +312,9 @@ A point is a `[float,3]` holding x, y, z. Add u, v for a textured vertex (`[floa
 
 ```elm
 main:
-  s rows=((1.0,2.0,3.0),(4.0,5.0,6.0)) #[[float,3],2]
-  s axes #[[float,2],3]
+  s rows=((1.0,2.0,3.0),(4.0,5.0,6.0))#[[float,3],2],axes#[[float,2],3]
   foreach index in 0..2:
-    s point #[float,3]
+    s point#[float,3]
     vertex3D rows,index,false,point
     store3D axes,index,true,point
   w axes[2][1],'\n'  -- 6
@@ -336,10 +336,7 @@ Pass three projected vertices. For depth testing, use a `[[float]]` buffer with 
 
 ```elm
 main:
-  s screen #[[int,160],100]
-  s depth #[[float,160],100]
-  s tile=((16711680,65280),(255,16777215)) #[[int,2],2]
-  s a=(8.0,8.0,1.0,0.0,0.0),b=(150.0,20.0,4.0,1.0,0.0),c=(25.0,92.0,1.0,0.0,1.0) #[float,5]
+  s screen#[[int,160],100],depth#[[float,160],100],tile=((16711680,65280),(255,16777215))#[[int,2],2],a=(8.0,8.0,1.0,0.0,0.0),b=(150.0,20.0,4.0,1.0,0.0),c=(25.0,92.0,1.0,0.0,1.0)#[float,5]
   drawTriangle screen,depth,a,b,c,tile,perspective
   w screen[20][20],'\n'
 ```
@@ -405,7 +402,7 @@ Tests go in their own file with the same name, so the tests for `math.halt` are 
 
 ```elm
 factorialWorks:
-  s result #int
+  s result#int
   factorial 5,result
   a result=120 "5! should be 120, not ",result
   factorial 0,result
@@ -432,7 +429,7 @@ To build the tests and run them:
 ./math.coverage.exe
 ```
 
-The compiler's own tests are in [haltron.test.halt](haltron.test.halt). On every pull request, GitHub builds the compiler with the last release, runs them, and sends their coverage to [Codecov](https://app.codecov.io/gh/LarzP123/HaltTron). Its [browser extension](https://docs.codecov.com/docs/the-codecov-browser-extension) shows tested lines in green and the rest in red on GitHub. After a merge it does that again and releases the new `haltron.exe`. So the last release always has to be able to build the new code.
+The compiler's own tests are in [haltron.test.halt](haltron.test.halt). On every pull request, GitHub builds the compiler with the last release, runs them, and sends their coverage to [Codecov](https://app.codecov.io/gh/LarzP123/HaltTron). Its [browser extension](https://docs.codecov.com/docs/the-codecov-browser-extension) shows tested lines in green and the rest in red on GitHub. After a merge it does that again and releases the new `haltron.exe`.
 
 ## Docs
 

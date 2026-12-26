@@ -2,86 +2,54 @@
 -- Words, commands, errors and limits come from the compiler's code, in haltron.halt.
 -- The home page comes from README.md.
 -- use: docs      (from the folder with haltron.halt in it)
-
---| a word or command that's part of the language
-word:
+word:  --| a word or command that's part of the language
   name::[char,20]
-  --| which table it goes in
-  group::[char,60]
-  --| how to write it
-  example::[char,200]
-  --| what it does
-  about::[char,1000]
-
---| a subroutine or type in a piece of sample code
-label:
+  group::[char,60]  --| which table it goes in
+  example::[char,200]  --| how to write it
+  about::[char,1000]  --| what it does
+label:  --| a subroutine or type in a piece of sample code
   name::[char,60]
   about::[char,1000]
-
 page:
-  --| the name of its file, without .html
-  file::[char,20]
+  file::[char,20]  --| the name of its file, without .html
   title::[char,40]
-
---| everything this program knows
-site:
+site:  --| everything this program knows
   pages::[page,10,together]
   words::[word,100,together]
-  --| what the current piece of sample code makes
-  labels::[label,100,together]
-  --| the web page being made
-  out::[char,8000000]
-  --| true if something went wrong
-  failed::bool
-
+  labels::[label,100,together]  --| what the current piece of sample code makes
+  out::[char,8000000]  --| the web page being made
+  failed::bool  --| true if something went wrong
 -- ---------- text ----------
-
---| adds one character, so a web page shows it as it is
-addLetter site::site,letter::char:
+addLetter site::site,letter::char:  --| adds one character, so a web page shows it as it is
   concat site.out,x letter '<',"&lt;"|'>',"&gt;"|'&',"&amp;"|'"',"&quot;"|'\'',"&#39;"|letter
-
---| adds text, so a web page shows it as it is
-addPlain site::site,text::[char]:
+addPlain site::site,text::[char]:  --| adds text, so a web page shows it as it is
   foreach letter in text:
     addLetter site,letter
-
---| can this be part of a name?
-isName letter::char,yes::bool:
+isName letter::char,yes::bool:  --| can this be part of a name?
   s yes=letter>='a'&letter<='z'|letter>='A'&letter<='Z'|letter>='0'&letter<='9'|letter='_'
-
---| finds the end of the name that begins at start
-findNameEnd text::[char],start::int,end::int:
-  s yes #bool
+findNameEnd text::[char],start::int,end::int:  --| finds the end of the name that begins at start
+  s yes#bool
   s end=start
   foreach letter in text[start..text.len]:
     isName letter,yes
-    i yes=false HALT
-    s end=end+1
-
---| finds the quote that closes the one at start
-findQuoteEnd text::[char],start::int,end::int:
-  s skip=false #bool
+    HALT:yes=false
+    s end++
+findQuoteEnd text::[char],start::int,end::int:  --| finds the quote that closes the one at start
+  s skip=false#bool
   s end=start
   foreach letter in text[start+1..text.len]:
-    s end=end+1
+    s end++
     i skip s skip=false
     e i letter='\\' s skip=true
     e i letter=text[start] HALT
-
---| gets the text after the --| in front of a label
-labelText line::[char],text::[char]:
-  s start #int
-  find line,"--|",0,start
-  s start=start+3
+labelText line::[char],text::[char]:  --| reads an attached documentation label
+  find line,"--|",0,start#int
+  s start+=3
   s:line[start]=' ' start=start+1
   clobber line,start,line.len,text
-
---| reads a file as a list of lines
-readLines site::site,name::[char],lines::[[char,1000]]:
-  s file #[char,4000000]
-  s line #[char,1000]
-  s ok #bool
-  readFile name,file,ok
+readLines site::site,name::[char],lines::[[char,1000]]:  --| reads a file as a list of lines
+  s file#[char,4000000],line#[char,1000]
+  readFile name,file,ok#bool
   i ok=false w "can't read ",name,'\n'
     s site.failed=true
     HALT
@@ -89,44 +57,39 @@ readLines site::site,name::[char],lines::[[char,1000]]:
     i letter='\n' s lines[lines.len]=line,line=""
     e i line.len<line.max-1 concat line,letter
   s:line!="" lines[lines.len]=line
-
 -- ---------- reading the compiler ----------
-
---| finds the words and commands in the compiler, with their labels
-readWords site::site,lines::[[char,1000]]:
-  s group,text #[char,1000]
-  s new #word
-  s at,end #int
-  s yes,isWord,isCommand,isHelper #bool
+readWords site::site,lines::[[char,1000]]:  --| finds the words and commands in the compiler, with their labels
+  s group,text#[char,1000],new#word,at,end#int,yes,isWord,isCommand,isHelper#bool
   foreach line in lines:
     startsWith line,"  --|",yes
     startsWith line,"  addWord state,\"",isWord
     startsWith line,"  addCommand state,\"",isCommand
     startsWith line,"  -- helper \"",isHelper
     i yes labelText line,text
-      i text[0]='`'&new.example="" s new.example=text
+      i text[0]='`'&text[text.len-1]='`'&new.example="" s new.example=text
       e s:new.about!="" new.about[new.about.len]=' '
         foreach letter in text:
           s new.about[new.about.len]=letter
     e i isWord|isCommand|isHelper find line,"\"",0,at
       findQuoteEnd line,at,end
       clobber line,at+1,end,new.name
+      find line,"--|",end,at
+      i at>=0 labelText line,text
+        find text,"`",1,end
+        i text[0]='`'&end>0 clobber text,0,end+1,new.example
+          clobber:end+2<text.len text,end+2,text.len,new.about
+        e s new.about=text
       s new.group=group,site.words[site.words.len]=new,new=null
     e s new=null
       startsWith line,"  -- ",yes
-      i yes clobber line,5,line.len,group
-
+      clobber:yes line,5,line.len,group
 -- ---------- showing text ----------
-
---| adds a line of text with its code, bold and links
-addText site::site,text::[char]:
-  s at=0,next=0,middle,shut #int
-  s inCode=false,bold=false #bool
-  s part #[char,1000]
+addText site::site,text::[char]:  --| adds a line of text with its code, bold and links
+  s at=0,next=0,middle,shut#int,inCode=false,bold=false#bool,part#[char,1000]
   foreach letter in text:
     i at=next s next=at+1,shut=-1
       i letter='[' find text,"](",at,middle
-        i middle>=0 find text,")",middle,shut
+        find:middle>=0 text,")",middle,shut
       i letter='`'&inCode concat site.out,"</code>"
         s inCode=false
       e i letter='`' concat site.out,"<code>"
@@ -143,19 +106,17 @@ addText site::site,text::[char]:
         concat site.out,"</a>"
         s next=shut+1
       e addLetter site,letter
-    s at=at+1
-
+    s at++
 --| adds a piece of code in one of the colors from addStyle. about: what it says when you point at it
 addColor site::site,text::[char],color::[char],about::[char]:
   concat site.out,"<span class='"
   concat site.out,color
-  i about!="" concat site.out,"' title='"
+  concat:about!="" site.out,"' title='"
   foreach letter in about:
-    i letter!='`' addLetter site,letter
+    addLetter:letter!='`' site,letter
   concat site.out,"'>"
   addPlain site,text
   concat site.out,"</span>"
-
 --| adds a name from some code
 --| first: it starts the line. isType: it's in a place where a type goes
 addName site::site,name::[char],first::bool,isType::bool:
@@ -166,14 +127,9 @@ addName site::site,name::[char],first::bool,isType::bool:
     i word.name=name&(word.group="Types"&isType|word.group="Values"&isType=false&first=false|first&word.group!="Types"&word.group!="Values") addColor site,name,"word",word.about
       HALT
   addPlain site,name
-
---| adds one line of code in color
-addCode site::site,line::[char]:
+addCode site::site,line::[char]:  --| adds one line of code in color
   -- left: how many spaces there are before the code that goes on the same line as an if
-  s at=0,next=0,left=0 #int
-  s first=true,isLoop=false,yes,isType #bool
-  s before #char
-  s part #[char,1000]
+  s at=0,next=0,left=0#int,first=true,isLoop=false,yes,isType#bool,before#char,part#[char,1000]
   foreach letter in line:
     i at=next s next=at+1
       isName letter,yes
@@ -182,7 +138,7 @@ addCode site::site,line::[char]:
         concat site.out,"\n"
         HALT
       i letter='"'|letter='\'' findQuoteEnd line,at,next
-        s next=next+1
+        s next++
         clobber line,at,next,part
         addColor site,part,"text",""
         s first=false
@@ -196,37 +152,32 @@ addCode site::site,line::[char]:
         e i part="x"&isType=false addName site,part,line[next]=' '&line[next+1]!='#'&isLoop=false&first=false,false
         e addName site,part,first,isType
         s:first&part="i" left=2
-        -- after an e, the next word starts a line too
-        s first=first&part="e"
+        s first=first&part="e"  -- after an e, the next word starts a line too
       e addLetter site,letter
         s:letter!=' '&letter!='\t' first=false
         i letter=' ' s left=left-1
           s:left=0 first=true
       s before=line[next-1]
-    s at=at+1
+    s at++
   concat site.out,"\n"
-
 --| finds everything a piece of sample code makes, with its labels
 readLabels site::site,lines::[[char,1000]],start::int:
-  s about,text,name #[char,1000]
-  s end #int
-  s yes #bool
+  s about,text,name#[char,1000],end,at#int,yes#bool
   s site.labels=null
   foreach line in lines[start..lines.len]:
     startsWith line,"```",yes
-    i yes HALT
+    HALT:yes
     startsWith line,"--|",yes
     findNameEnd line,0,end
     i yes labelText line,text
       s about=text
-    e i end>0&line[line.len-1]=':' clobber line,0,end,name
+    e i end>0 find line,"--|",end,at
+      i at>=0 labelText line,about
+      clobber line,0,end,name
       s site.labels[site.labels.len]=(name,about),about=""
     e s about=""
-
 -- ---------- pages ----------
-
---| adds how the pages look
-addStyle site::site:
+addStyle site::site:  --| adds how the pages look
   concat site.out,"<style>\n:root{color-scheme:light dark;--line:#8884;--box:#8881}\n"
   concat site.out,"body{margin:0;display:grid;grid-template-columns:16rem minmax(0,56rem);gap:2rem;font:16px/1.6 system-ui}\n"
   concat site.out,"nav{position:sticky;top:0;height:100vh;overflow:auto;box-sizing:border-box;padding:1rem;background:var(--box)}\n"
@@ -237,13 +188,11 @@ addStyle site::site:
   concat site.out,"a{color:light-dark(#0b5cad,#7db7ff)}\n"
   concat site.out,".word{color:light-dark(#8a3ffc,#c6a5ff)}.made{color:light-dark(#0f766e,#5fd3c4)}.text{color:light-dark(#a33a00,#ffab7a)}.number{color:light-dark(#b3245c,#ff8fb8)}.note,.on{color:light-dark(#646a73,#a0a6af)}\n"
   concat site.out,"@media(max-width:800px){body{display:block}nav{position:static;height:auto}nav .on,nav .on~a{display:none}table{display:block;overflow:auto}}\n</style>\n"
-
---| starts a page: everything above its own text
-startPage site::site,file::[char]:
+startPage site::site,file::[char]:  --| starts a page: everything above its own text
   s site.out=""
   concat site.out,"<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>"
   foreach page in site.pages:
-    i page.file=file concat site.out,page.title
+    concat:page.file=file site.out,page.title
   concat site.out," - Haltron</title>\n"
   addStyle site
   concat site.out,"</head>\n<body>\n<nav>\n<b>Haltron</b>\n"
@@ -251,44 +200,33 @@ startPage site::site,file::[char]:
     concat site.out,"<a href='"
     concat site.out,page.file
     concat site.out,".html'"
-    i page.file=file concat site.out," class='here' aria-current='page'"
+    concat:page.file=file site.out," class='here' aria-current='page'"
     concat site.out,">"
     concat site.out,page.title
     concat site.out,"</a>\n"
-
---| ends the links on the left, and starts the page's own text
-startMain site::site:
+startMain site::site:  --| ends the links on the left, and starts the page's own text
   concat site.out,"</nav>\n<main>\n"
-
---| ends a page and writes its file
-endPage site::site,file::[char]:
-  s name="docs/" #[char,60]
-  s ok #bool
+endPage site::site,file::[char]:  --| ends a page and writes its file
+  s name="docs/"#[char,60],ok#bool
   concat site.out,"</main>\n</body>\n</html>\n"
   concat name,file
   concat name,".html"
   writeFile name,site.out,ok
   i ok=false w "can't write ",name,". Is there a docs folder here?\n"
     s site.failed=true
-
---| adds the id for a heading: its text, with - between the words
-addId site::site,text::[char]:
-  s yes #bool
+addId site::site,text::[char]:  --| adds the id for a heading: its text, with - between the words
+  s yes#bool
   foreach letter in text:
     isName letter,yes
     i yes concat site.out,letter
     e i letter=' ' concat site.out,'-'
-
---| adds a link to a heading, for the list on the left
-addHeadingLink site::site,text::[char]:
+addHeadingLink site::site,text::[char]:  --| adds a link to a heading, for the list on the left
   concat site.out,"<a href='#"
   addId site,text
   concat site.out,"'>"
   addPlain site,text
   concat site.out,"</a>\n"
-
---| adds a heading. tag: h1, h2 or h3
-addHeading site::site,text::[char],tag::[char]:
+addHeading site::site,text::[char],tag::[char]:  --| adds a heading. tag: h1, h2 or h3
   concat site.out,"<"
   concat site.out,tag
   concat site.out," id='"
@@ -298,9 +236,7 @@ addHeading site::site,text::[char],tag::[char]:
   concat site.out,"</"
   concat site.out,tag
   concat site.out,">\n"
-
---| adds one box of a table. tag: td or th
-addCell site::site,text::[char],tag::[char]:
+addCell site::site,text::[char],tag::[char]:  --| adds one box of a table. tag: td or th
   concat site.out,"<"
   concat site.out,tag
   concat site.out,">"
@@ -308,11 +244,9 @@ addCell site::site,text::[char],tag::[char]:
   concat site.out,"</"
   concat site.out,tag
   concat site.out,">"
-
 --| adds one row of a table from README.md, like | a | b |. A | inside a box is written \|
 addRow site::site,line::[char],tag::[char]:
-  s cell #[char,1000]
-  s escaped=false #bool
+  s cell#[char,1000],escaped=false#bool
   concat site.out,"<tr>"
   foreach letter in line[1..line.len]:
     i letter='\\' s escaped=true
@@ -321,7 +255,6 @@ addRow site::site,line::[char],tag::[char]:
     e i letter!=' '|cell!="" concat cell,letter
       s escaped=false
   concat site.out,"</tr>\n"
-
 --| works out what kind of line this is in README.md: code, heading, table, list, text or empty
 readKind line::[char],kind::[char]:
   s kind="text"
@@ -330,18 +263,11 @@ readKind line::[char],kind::[char]:
   s:line[0]='|' kind="table"
   s:line[0]='-'&line[1]=' ' kind="list"
   s:line[0]='`'&line[1]='`'&line[2]='`' kind="code"
-
---| ends a list, table or text
-endKind site::site,kind::[char],next::[char]:
-  i kind=next HALT
+endKind site::site,kind::[char],next::[char]:  --| ends a list, table or text
+  HALT:kind=next
   concat site.out,x kind "list","</ul>\n"|"table","</tbody></table>\n"|"text","</p>\n"
-
---| makes the home page, from README.md
-makeHome site::site,lines::[[char,1000]]:
-  s kind,last="empty" #[char,10]
-  s text #[char,1000]
-  s at=0 #int
-  s inCode=false,inColor=false,yes #bool
+makeHome site::site,lines::[[char,1000]]:  --| makes the home page, from README.md
+  s kind,last="empty"#[char,10],text#[char,1000],at=0#int,inCode=false,inColor=false,yes#bool
   startPage site,"index"
   concat site.out,"<p class='on'>On this page</p>\n"
   foreach line in lines:
@@ -352,7 +278,7 @@ makeHome site::site,lines::[[char,1000]]:
       addHeadingLink site,text
   startMain site
   foreach line in lines:
-    s at=at+1
+    s at++
     readKind line,kind
     i inCode&kind!="code" i inColor addCode site,line
       e addPlain site,line
@@ -382,10 +308,8 @@ makeHome site::site,lines::[[char,1000]]:
       s last=kind
   endKind site,last,""
   endPage site,"index"
-
---| makes the page with every word and command
-makeWords site::site,lines::[[char,1000]]:
-  s group #[char,60]
+makeWords site::site,lines::[[char,1000]]:  --| makes the page with every word and command
+  s group#[char,60]
   startPage site,"words"
   concat site.out,"<p class='on'>On this page</p>\n"
   foreach word in site.words:
@@ -411,41 +335,32 @@ makeWords site::site,lines::[[char,1000]]:
   concat site.out,"</tbody></table>\n"
   addLimits site,lines
   endPage site,"words"
-
 --| adds a table of limits, from the fields in the compiler with a label that starts with "the most"
 addLimits site::site,lines::[[char,1000]]:
-  s text,number #[char,1000]
-  s yes,isLimit=false #bool
+  s text,number#[char,1000],at,field,comma,end#int
   addHeading site,"How big a program can be","h2"
   concat site.out,"<p>The compiler says so if a program is too big for it. These have to stay under:</p>\n<table><thead><tr><th>What</th><th>Limit</th></tr></thead><tbody>\n"
   foreach line in lines:
-    -- the size is the last number of the field
-    i isLimit s number=""
-      foreach letter in line:
-        i letter>='0'&letter<='9' concat number,letter
-        e i letter=',' s number=""
-      concat site.out,"<tr>"
-      addCell site,text,"td"
-      addCell site,number,"td"
-      concat site.out,"</tr>\n"
-    startsWith line,"  --| the most ",isLimit
-    i isLimit clobber line,15,line.len,text
+    find line,"--| the most ",0,at
+    find line,"::[",0,field
+    i field>=0&at>field find line,",",field,comma
+      findNameEnd line,comma+1,end
+      i comma>field&end>comma+1 clobber line,comma+1,end,number
+        clobber line,at+13,line.len,text
+        concat site.out,"<tr>"
+        addCell site,text,"td"
+        addCell site,number,"td"
+        concat site.out,"</tr>\n"
   concat site.out,"</tbody></table>\n"
-
---| makes the page with every error message
-makeErrors site::site,lines::[[char,1000]]:
-  s messages #[[char,1000],500]
-  s starts=("fail state,\"","failWith state,\"","failBoth state,\"","failType state,\"") #[[char,30],4]
-  s text #[char,1000]
-  s at,end #int
-  s skip,known #bool
+makeErrors site::site,lines::[[char,1000]]:  --| makes the page with every error message
+  s messages#[[char,1000],500],starts=("fail state,\"","failWith state,\"","failBoth state,\"","failType state,\"")#[[char,30],4],text#[char,1000],at,end#int,skip,known#bool
   startPage site,"errors"
   startMain site
   concat site.out,"<h1>Error messages</h1>\n<p>Everything the compiler can complain about. The <i>…</i> parts are filled in with names from your code.</p>\n<ul>\n"
   foreach line in lines:
     s at=-1
     foreach start in starts:
-      i at<0 find line,start,0,at
+      find:at<0 line,start,0,at
     i at>=0 find line,"\"",at,at
       findQuoteEnd line,at,end
       clobber line,at+1,end,text
@@ -464,16 +379,13 @@ makeErrors site::site,lines::[[char,1000]]:
   endPage site,"errors"
   i messages.len=0 w "found no error messages in the compiler\n"
     s site.failed=true
-
 main:
-  s site #site
-  s compiler #[[char,1000],20000]
-  s readme #[[char,1000],2000]
+  s site#site,compiler#[[char,1000],20000],readme#[[char,1000],2000]
   s site.failed=false
   s site.pages=(("index","Home"),("words","Words and commands"),("errors","Error messages"))
   readLines site,"haltron.halt",compiler
   readLines site,"README.md",readme
-  i site.failed HALT
+  HALT:site.failed
   readWords site,compiler
   makeHome site,readme
   makeWords site,compiler
