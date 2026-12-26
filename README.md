@@ -65,9 +65,25 @@ foreach letter in text at pos:
   w pos," ",letter,'\n'
 ```
 
+## Math functions
+
+Use these directly in expressions. Arguments can be nested, as in `s volume=clamp(abs(level),0,100)#int`.
+
+| Function | Result |
+|---|---|
+| `min(a,b)`, `max(a,b)`, `abs(x)` | Smaller, larger, or absolute value. |
+| `clamp(x,low,high)` | Limits x to the inclusive range. Reversed bounds give `err`. |
+| `floor(x)`, `ceil(x)`, `round(x)` | Round down, up, or to the nearest whole value. Ties go away from zero. |
+| `sin(x)`, `cos(x)`, `tan(x)` | Angles are in radians. |
+| `arcsin(x)`, `arccos(x)`, `arctan(x)` | Return radians. Sine and cosine inverses need inputs from -1 to 1. |
+| `atan2(y,x)` | Angle of the point (x,y) in radians, accounting for the quadrant. |
+| `log(x)` | Natural logarithm of a positive number. |
+
+`min`, `max`, `abs` and `clamp` keep integer precision when all inputs are integers. Otherwise the result is a float. All other functions return floats, including rounding. Invalid inputs and nonfinite results give `err`.
+
 ## Signs
 
-| Sign | What it's for |
+| Operator or syntax | Description |
 |---|---|
 | `x::int` | The type of a field or an argument. |
 | `s x=5#int` | Makes a new variable. |
@@ -90,33 +106,33 @@ foreach letter in text at pos:
 
 Most commands are one lowercase letter. They only count at the start of a line or after an `i` or `e`, so variables can have the same names.
 
-| Command | What it does |
+| Command | Description |
 |---|---|
-| `w "hi ",name,'\n'` | Writes on the screen. |
-| `r line` | Reads a typed line. |
-| `y again` | Asks until it gets a yes or no, and saves it as a bool. |
-| `s x=5` | Sets something. |
-| `i x=1 w "one"` | If. More lines go under it with 2 more spaces. |
-| `e i x=2 w "two"` | Else if. More lines can go under it too. |
-| `e w "other"` | Else. More lines can go under it too. |
-| `x n 1,"one"\|2,"two"\|"many"` | Switch. Picks a value: `"one"` if `n` is 1, `"two"` if it's 2, else `"many"`. |
-| `concat name,"!"` | Adds text or one char to the end of other text. |
-| `clobber name,0,3,start` | Puts a part of some text in `start`. |
-| `startsWith` `find` | Checks how text starts, and finds text in other text. |
-| `selectPath "a.txt",file` | Opens the save window and gives the path the person picks. |
-| `print page,ok` | Opens the print window and prints some text or a picture. |
-| `windowsAccount account` | Gets the current Windows account. |
-| `inGroup group,member` | Checks the current Windows token for a group name or SID. |
-| `authRequest` | Makes an HTTPS request using Windows authentication. |
-| `httpsListen` `httpsGet` `callerInGroup` `httpsReply` `httpsClose` | Handles authenticated GET requests, one at a time. |
-| `webRequest` | Asks a website for something, with https or http. |
-| `j 1,6,roll` | A random number from 1 to 6. |
-| `z 100` | Waits 100 milliseconds. |
-| `k letter` | The key being pressed. |
-| `g` `d` `c` | Opens a window, draws in it, mixes a color. |
-| `h` `m` | Is a key held down, and how far the mouse moved. |
-| `a sum=5 "it should be 5"` | Assert. Checks something in a test. |
-| `HALT` | Leaves the subroutine. In `main` that ends the program. It's the only word in capitals. |
+| `w "hi ",name,'\n'` | Writes arguments consecutively without a trailing newline. |
+| `r line` | Reads a line of console input. |
+| `y again` | Reads a yes/no response into a Boolean. |
+| `s x=5` | Assigns a value. |
+| `i x=1 w "one"` | Executes a conditional block. Indent nested statements by two spaces. |
+| `e i x=2 w "two"` | Tests an additional condition if preceding branches failed. |
+| `e w "other"` | Executes the fallback branch. |
+| `x n 1,"one"\|2,"two"\|"many"` | Selects the first matching case or the default value. |
+| `concat name,"!"` | Appends text or a character. |
+| `clobber name,0,3,start` | Copies the half-open range [0, 3) into `start`. |
+| `startsWith` `find` | Tests a prefix or locates a substring. |
+| `selectPath "a.txt",file` | Opens the Windows Save As dialog and returns the selected path. |
+| `print page,ok` | Prints text or a pixel buffer using the Windows print dialog. |
+| `windowsAccount account` | Returns the current Windows account. |
+| `inGroup group,member` | Checks token membership by group name or SID. |
+| `authRequest` | Sends an HTTPS request with Windows authentication. |
+| `httpsListen` `httpsGet` `callerInGroup` `httpsReply` `httpsClose` | Handles one authenticated HTTPS GET request at a time. |
+| `webRequest` | Sends an HTTP or HTTPS request. |
+| `j 1,6,roll` | Generates a random integer from 1 through 6. |
+| `z 100` | Suspends execution for 100 ms. |
+| `k letter` | Reads a keypress. |
+| `g` `d` `c` | Creates a window, renders a pixel buffer, or encodes an RGB color. |
+| `h` `m` | Reads key state or relative mouse motion. |
+| `a sum=5 "it should be 5"` | Asserts a test condition. |
+| `HALT` | Returns from the current subroutine. Exits the program in `main`. |
 
 A switch goes anywhere a value goes. They can go inside each other too. A switch runs to the end of the line, so it needs brackets if something comes after it:
 
@@ -451,6 +467,8 @@ To build the tests and run them:
 ```
 
 Coverage also tracks each type and each of its fields. If a test reads or writes `dog.age`, directly or through a routine it runs, both the type and `age` get a 1. Other fields stay at 0 until used. A tuple assignment counts the fields it supplies. Declaring a variable without using it leaves the type uncovered. Included files have their own records. Declarations in test files are excluded.
+
+Run `./haltron.exe docs.test.halt` and `./docs.test.exe` from the repository root to test documentation rendering without overwriting pages. CI runs both suites and uploads both coverage reports.
 
 The compiler's own tests are in [haltron.test.halt](haltron.test.halt). On every pull request, GitHub builds the compiler with the last release, runs them, and sends their coverage to [Codecov](https://app.codecov.io/gh/LarzP123/HaltTron). Its [browser extension](https://docs.codecov.com/docs/the-codecov-browser-extension) shows tested lines in green and the rest in red on GitHub. After a merge it does that again and releases the new `haltron.exe`.
 

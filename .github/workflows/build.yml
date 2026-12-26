@@ -30,10 +30,18 @@ jobs:
       - run: |
           ./haltron.exe haltron.test.halt
           ./haltron.test.exe
+      - name: Test documentation generator
+        run: |
+          ./haltron.exe docs.test.halt
+          ./docs.test.exe
       # Codecov shows which lines the tests run
       - run: |
           ./haltron.exe haltron.test.halt coverage
           ./haltron.coverage.exe
+      - name: Measure documentation generator coverage
+        run: |
+          ./haltron.exe docs.test.halt coverage
+          ./docs.coverage.exe
       # Codecov never finishes with commit IDs of 64 characters, so it gets the first 40
       - id: short
         run: |
@@ -41,7 +49,7 @@ jobs:
           "commit=" + $commit.Substring(0, 40) >> $env:GITHUB_OUTPUT
       - uses: codecov/codecov-action@v7
         with:
-          files: haltron.coverage.txt
+          files: haltron.coverage.txt,docs.coverage.txt
           fail_ci_if_error: true
           disable_search: true
           override_commit: ${{ steps.short.outputs.commit }}

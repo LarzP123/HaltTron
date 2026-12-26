@@ -1,0 +1,61 @@
+escapeHtml:
+  s page#site
+  addPlain page,"a<&>\"'"
+  a page.out="a&lt;&amp;&gt;&quot;&#39;" "escape HTML"
+  s page.out=""
+  addText page,"**bold** and `x<y` [go](a&b)"
+  a page.out="<b>bold</b> and <code>x&lt;y</code> <a href='a&amp;b'>go</a>" "inline markup ",page.out
+parseLabels:
+  findNameEnd "  hello_2!",2,end#int
+  a end=9 "name end"
+  findQuoteEnd "\"a\\\"b\"",0,closing#int
+  a closing=5 "quoted escape"
+  labelText "  s x#int --| a number",label#[char,100]
+  a label="a number" "inline label"
+  s page#site,lines=("  -- Commands","  --| writes text","  addWord state,\"w\"  --| `w 1`","  -- helper \"paint\"  --| `paint color` Draws.")#[[char,1000],5]
+  readWords page,lines
+  a page.words.len=2&page.words[0].name="w"&page.words[0].about="writes text" "word labels"
+  a page.words[1].name="paint"&page.words[1].example="`paint color`"&page.words[1].about="Draws." "helper label"
+markdown:
+  s lines=("","# Title","|a|","- hi","```halt","other")#[[char,40],6],kinds=("empty","heading","table","list","code","text")#[[char,20],6]
+  foreach line in lines at pos:
+    readKind line,kind#[char,20]
+    a kind=kinds[pos] "kind ",line
+  s page#site
+  addHeading page,"A & B","h2"
+  a page.out="<h2 id='A--B'>A &amp; B</h2>\n" "heading ",page.out
+  s page.out=""
+  addRow page,"|a\\|b|c|","td"
+  a page.out="<tr><td>a|b</td><td>c</td></tr>\n" "escaped table pipe ",page.out
+  s page.out=""
+  endKind page,"list","list"
+  a page.out="" "list stays open"
+  endKind page,"list","text"
+  a page.out="</ul>\n" "list ends"
+renderPages:
+  s site#site,compiler#[[char,1000],20000],readme#[[char,1000],2000],at#int
+  s site.preview=true,site.failed=false,site.pages=(("index","Home"),("words","Words"),("errors","Errors"))
+  readLines site,"haltron.halt",compiler
+  readLines site,"README.md",readme
+  a site.failed=false "read documentation sources"
+  readWords site,compiler
+  a site.words.len>20 "language reference"
+  makeHome site,readme
+  find site.out,"<title>Home - Haltron</title>",0,at
+  a at>=0 "home page title"
+  find site.out,"</main>\n</body>\n</html>",0,at
+  a at>=0 "closed page"
+  makeWords site,compiler
+  find site.out,"<th>Name</th><th>Syntax</th><th>Description</th>",0,at
+  a at>=0 "reference column headings"
+  find site.out,"<table class='reference'>",0,at
+  a at>=0 "reference layout"
+  find site.out,"id='foreach'",0,at
+  a at>=0 "foreach link"
+  find site.out,"id='project3D'",0,at
+  a at>=0 "graphics helper"
+  makeErrors site,compiler
+  find site.out,"unknown numeric function",0,at
+  a at>=0 "numeric errors"
+  find site.out,"<i>…</i>",0,at
+  a at>=0 "error placeholders"

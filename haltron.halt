@@ -549,8 +549,7 @@ fail state::compiler,message::[char]:  --| shows an error. Only the first one co
     i entry.test=state.inTest&entry.first>0&entry.first<=state.lineNumber s state.error=entry.path,number=state.lineNumber-entry.first+1
   concat state.error,":"
   addNumber state.error,number
-  concat state.error,": "
-  concat state.error,message
+  map concat state.error,~ (": ",message)
   i state.inputs.lineText!="" concat state.error,"\n    "
     concat state.error,state.inputs.lineText
   concat state.error,"\n"
@@ -819,8 +818,7 @@ mapItem state::compiler,depth::int,pattern::[char],item::[char] 100000:
   s start=0,next=0#int,new,part#[char,1000]
   foreach letter in pattern at pos:
     i pos=next i letter='~' cut state,pattern,start,pos,part
-        addText state,new,part
-        addText state,new,item
+        map addText state,new,~ (part,item)
         s start=pos+1
       skipGroup state,pattern,next,false
       s next++
@@ -853,10 +851,7 @@ expandMap state::compiler,depth::int,text::[char] 100000:
   e s name="__mapItem"
     addNumber name,state.lines.len
     s new="foreach "
-    addText state,new,name
-    addText state,new," in "
-    addText state,new,items
-    addText state,new,":"
+    map addText state,new,~ (name," in ",items,":")
     rawLine state,depth,new
     mapItem state,depth+1,pattern,name
 --| A trailing -- on a set target decrements it. A separated -- still starts a comment.
@@ -895,13 +890,9 @@ expandUpdates state::compiler,depth::int,text::[char],space::int,handled::bool 1
       e cut state,part,at+2,part.len,right
         i right="" fail state,"an update needs a value"
           HALT
-      addText state,new,left
-      addText state,new,"="
-      addText state,new,left
+      map addText state,new,~ (left,"=",left)
       concat new,sign
-      addText state,new,"("
-      addText state,new,right
-      addText state,new,")"
+      map addText state,new,~ ("(",right,")")
       s handled=true
     e addText state,new,part
     HALT:state.failed
@@ -932,16 +923,13 @@ emitCall state::compiler,depth::int,text::[char],result::int,temporary::[char]:
       e i written="" fail state,"a new output needs a type after #"
         HALT
       e s name="s "
-        addText state,name,part
-        addText state,name," #"
-        addText state,name,written
+        map addText state,name,~ (part," #",written)
         rawLine state,depth,name
         s outputs[outputs.len]=pos
     addText state,new,part
   HALT:state.failed
   i result>=0 s name="s "
-    addText state,name,temporary
-    addText state,name," #int"
+    map addText state,name,~ (temporary," #int")
     rawLine state,depth,name
   rawLine state,depth,new
   HALT:state.failed
@@ -971,29 +959,24 @@ lowerValues state::compiler,depth::int,text::[char] 10000:
     i sign=','|sign='@' lowerValues state,depth,right
       cut state,text,split,split+step,new
       s text=left
-      addText state,text,new
-      addText state,text,right
+      map addText state,text,~ (new,right)
       HALT
     s temp="__condition"
     addNumber temp,state.lines.len
     s new="s "
-    addText state,new,temp
-    addText state,new,"=false #bool"
+    map addText state,new,~ (temp,"=false #bool")
     rawLine state,depth,new
     s new="i "
-    addText state,new,left
-    addText state,new,":"
+    map addText state,new,~ (left,":")
     rawLine state,depth,new
     s new="s "
-    addText state,new,temp
-    addText state,new,"=true"
+    map addText state,new,~ (temp,"=true")
     i sign='|' rawLine state,depth+1,new
       rawLine state,depth,"e:"
     lowerValues state,depth+1,right
     HALT:state.failed
     s left="i "
-    addText state,left,right
-    addText state,left,":"
+    map addText state,left,~ (right,":")
     rawLine state,depth+1,left
     rawLine state,depth+2,new
     s text=temp
@@ -1058,12 +1041,10 @@ lowerStatement state::compiler,depth::int,text::[char]:
   cut state,text,0,start,prefix#[char,1000]
   cut state,text,start,end,body#[char,1000]
   cut state,text,end,text.len,tail#[char,1000]
-  lowerValues state,depth,prefix
-  lowerValues state,depth,body
+  map lowerValues state,depth,~ (prefix,body)
   HALT:state.failed
   s text=prefix
-  addText state,text,body
-  addText state,text,tail
+  map addText state,text,~ (body,tail)
   i slotCount(state,text,~)>0 fail state,"use ~ as one argument of a call like double(n,~)"
 --| Evaluate calls inside out, as ordinary typed calls before the statement that uses them.
 putLine state::compiler,depth::int,text::[char] 100000:
@@ -1087,8 +1068,7 @@ putLine state::compiler,depth::int,text::[char] 100000:
       splitText state,part,',',parts
       i parts.len>1 foreach arg in parts:
           cut state,text,0,2,one
-          addText state,one,arg
-          addText state,one,tail
+          map addText state,one,~ (arg,tail)
           HALT:state.failed
           putLine state,depth,one
         HALT
@@ -1194,9 +1174,7 @@ compactSet state::compiler,depth::int,text::[char],handled::bool 10000000:
               alreadyVisible state,depth,name,cast
             e i group[equals]='.'|group[equals]='[' s cast=true
           i cast=false s new=prefix,handled=true
-            addText state,new,group
-            addText state,new," #"
-            addText state,new,type
+            map addText state,new,~ (group," #",type)
             addLine state,depth,new
             s start=end+1,next=end+1
     s at++
@@ -1237,8 +1215,7 @@ addLine state::compiler,depth::int,text::[char] 10000000:
       cut state,text,colon+1,space,inside
       spreadSwitch state,inside
       s first="i "
-      addText state,first,inside
-      addText state,first,":"
+      map addText state,first,~ (inside,":")
       putLine state,depth,first
       cut state,text,0,colon,first
       cut state,text,space,text.len,inside
@@ -1347,9 +1324,7 @@ readSwitch state::compiler,text::[char],place::int,switch::switch:  --| cuts the
   i isWrong fail state,"a switch is: x value case,result|case,result|else"
 --| puts what a switch gives in the code around it
 fillSwitch state::compiler,switch::switch,value::[char],to::[char]:
-  addText state,to,switch.before
-  addText state,to,value
-  addText state,to,switch.after
+  map addText state,to,~ (switch.before,value,switch.after)
 --| takes the switches out of a condition: (x n 1,a|b)=c becomes n=1&(a=c)|n!=1&(b=c)
 spreadSwitch state::compiler,text::[char] 1000:
   s switch#switch,new#[char,1000]
@@ -1394,8 +1369,7 @@ addSwitch state::compiler,depth::int,text::[char],place::int 10000000:
   -- s and w do each thing on its own, so only the one with the switch goes in the ifs
   i word="s"|word="w" s start=space+1
     cut state,line,0,place,args
-    addText state,args,"0"
-    addText state,args,switch.after
+    map addText state,args,~ ("0",switch.after)
     findPart state,args,place,start,end
     i start>space+1 cut state,line,0,start-1,new
       addText state,new,type
@@ -1423,9 +1397,7 @@ addSwitch state::compiler,depth::int,text::[char],place::int 10000000:
     fillSwitch state,switch,switch.other,new
     addLine state,depth,new
   i rest!="" s new=word
-    addText state,new," "
-    addText state,new,rest
-    addText state,new,type
+    map addText state,new,~ (" ",rest,type)
     addLine state,depth,new
 --| puts a 0 where each switch is, so only the code around them is left
 dropSwitches state::compiler,text::[char] 1000:
@@ -1458,9 +1430,7 @@ addSometimes state::compiler,depth::int,text::[char],space::int 10000000:
     cut state,args,0,type,part
     s args=part
   s new="i "
-  addText state,new,condition
-  addText state,new," s "
-  addText state,new,args
+  map addText state,new,~ (condition," s ",args)
   addLine state,depth,new
 findBlockEnd state::compiler,line::line,end::int:  --| finds the first line after the ones inside this line
   s end=line.place+1
@@ -1745,8 +1715,10 @@ parseThing state::compiler,reader::reader,place::int:
   e i letter='(' parseGroup state,reader,place
   e i found=false&canBeName findNameEnd reader.text,reader.at,end
     cut state,reader.text,reader.at,end,text
-    addNode state,"name",0,0,text,place
     s reader.at=end
+    i reader.text[end]='(' parseGroup state,reader,place
+      s state.nodes[place].kind="numeric",state.nodes[place].text=text
+    e addNode state,"name",0,0,text,place
   e i found=false&letter=null failWith state,"something is missing at the end of \"%\"",(reader.text)
   e i found=false cut state,reader.text,reader.at,reader.text.len,text
     failWith state,"I don't understand \"%\"",(text)
@@ -2181,8 +2153,7 @@ addJump state::compiler,op::int:  --| adds a jump or a call
   i state.parts[0].kind=4 i state.asmWords[place].size=state.routine s far=state.asmWords[place].number-state.code.len-2
       i far>=-128 s:op!=233 op-=272
         s:op=233 op=235
-        addByte state,op
-        addByte state,far%256
+        map addByte state,~ (op,far%256)
         HALT
     e i state.isNear=false s:op!=233 op=op-272
       s:op=233 op=235
@@ -2401,16 +2372,13 @@ addImports state::compiler,place::int,size::int:
   -- 20 bytes for each .dll: its list, two empty numbers, its name and the same list again
   foreach import in state.imports:
     i import.dll!=last s last=import.dll,size=size+20
-      addBytes state,state.data,0,4
-      addBytes state,state.data,0,8
+      map addBytes state,state.data,0,~ (4,8)
       newLabel state,import.nameLabel
       s state.fixes[state.fixes.len]=(state.data.len,import.nameLabel,0,3)
       addBytes state,state.data,0,4
       s state.fixes[state.fixes.len]=(state.data.len,import.label,0,3)
       addBytes state,state.data,0,4
-  addBytes state,state.data,0,8
-  addBytes state,state.data,0,8
-  addBytes state,state.data,0,4
+  map addBytes state,state.data,0,~ (8,8,4)
   s last=""
   foreach import in state.imports:
     i import.dll!=last i last!="" addBytes state,state.data,0,8
@@ -2446,16 +2414,14 @@ fillPlaces state::compiler,dataStart::int:  --| fills in every place that has to
 --| lists the addresses in the data. Windows picks where a program goes each time, and then it has to change those
 addMoves state::compiler,dataStart::int:
   s page=dataStart,start=0,place#int
-  addBytes state,state.moves,page,4
-  addBytes state,state.moves,0,4
+  map addBytes state,state.moves,~,4 (page,0)
   foreach fix in state.fixes:
     i fix.kind=2 s place=dataStart+fix.place
       -- there's one list for every 4096 bytes
       i place/4096*4096!=page addBytes state,state.moves,0,state.moves.len%4
         changeBytes state,state.moves,start+4,state.moves.len-start
         s start=state.moves.len,page=place/4096*4096
-        addBytes state,state.moves,page,4
-        addBytes state,state.moves,0,4
+        map addBytes state,state.moves,~,4 (page,0)
       addBytes state,state.moves,40960+place%4096,2
   addBytes state,state.moves,0,state.moves.len%4
   changeBytes state,state.moves,start+4,state.moves.len-start
@@ -2491,9 +2457,7 @@ addDetails state::compiler,place::int:
   s name=shortName
   cut state,name,0,name.len-4,shortName
   -- a list in a list in a list: details, number 1, in English
-  addNumbersTo state,state.info,(0,0,0,65536,16,-2147483624)
-  addNumbersTo state,state.info,(0,0,0,65536,1,-2147483600)
-  addNumbersTo state,state.info,(0,0,0,65536,1033,72,place+88,0,0,0)
+  map addNumbersTo state,state.info,~ ((0,0,0,65536,16,-2147483624),(0,0,0,65536,1,-2147483600),(0,0,0,65536,1033,72,place+88,0,0,0))
   startInfo state,"VS_VERSION_INFO",52,0,all
   -- version 1.0.0.0, a program for Windows
   addNumbersTo state,state.info,(-17890115,65536,65536,0,65536,0,63,0,262148,1,0,0,0)
@@ -2506,8 +2470,7 @@ addDetails state::compiler,place::int:
   addInfo state,"OriginalFilename",name
   addInfo state,"ProductName",shortName
   addInfo state,"ProductVersion","1.0.0.0"
-  endInfo state,table,0
-  endInfo state,texts,0
+  map endInfo state,~,0 (table,texts)
   startInfo state,"VarFileInfo",0,1,texts
   startInfo state,"Translation",4,0,start
   addBytes state,state.info,78644233,4
@@ -3032,14 +2995,12 @@ doChain state::compiler,first::int,next::int:
     s types=null,changes=null,passings[at].held=-1
     foreach arg in state.subs[sub].args:
       s types[types.len]=arg.type,changes[changes.len]=arg.changes
-    passArguments state,parts,types,changes,false,sub,passings[at]
-    passArguments state,parts,types,changes,true,sub,passings[at]
+    map passArguments state,parts,types,changes,~,sub,passings[at] (false,true)
     loadNumbers state,state.subs[sub],passings[at]
     i line.place=next-1 callSub state,"call @$",sub
       storeResults state,state.subs[sub],parts,passings[at]
     e foreach arg in state.subs[sub].args:
-        takeSpot state,tasks[at]
-        takeSpot state,tasks[at]
+        map takeSpot ~,tasks[at] (state,state)
       foreach turn in 0..8:
         takeSpot state,tasks[at]
       codeWith state,"lea r10,%",(tasks[at])
@@ -3160,9 +3121,7 @@ noteFilled state::compiler,first::int,end::int,spots::[char],names::[[char,60]],
             s moreMost=most#[int,10]
             s moreSpots=spots#[char,1000]
             s moreNames[moreNames.len]=words[1],moreMost[moreMost.len]=high
-            concat moreSpots,"["
-            concat moreSpots,words[1]
-            concat moreSpots,"]"
+            map concat moreSpots,~ ("[",words[1],"]")
             noteFilled state,line.place+1,line.end,moreSpots,moreNames,moreMost,start
 noteLoop state::compiler,line::line:  --| notes the arrays that are full after this loop
   s names#[[char,60],10],most#[int,10]
@@ -3418,8 +3377,7 @@ placeToCode state::compiler,node::node,making::bool,value::value 1000000:
           typeToCode state,field.type,value.typeCode
         e farField state,left,at,value
         s value.type=field.type,value.content=null
-        concat value.path,"."
-        concat value.path,field.name
+        map concat value.path,~ (".",field.name)
         i state.goal="coverage" markType state,left.type,at
           markType state,value.type,-1
         HALT
@@ -3486,9 +3444,7 @@ itemToCode state::compiler,node::node,making::bool,wantsValue::bool,value::value
   s full=full&most>0&left.isReal
   s value.content=left.content,value.level=left.level+1
   baseOf state,left,"rax",base
-  jumpLabel state,none#int
-  jumpLabel state,back#int
-  jumpLabel state,end#int
+  map jumpLabel state,~ (none#int,back#int,end#int)
   i left.isReal=false jumpLabel state,special
     codeBoth state,"cmp %,2; jb @$",(base),(special)
   i added!=0&(full=false|right.low+added<0|right.high+added>=most|right.isConstant) loadInt state,right,"ecx"
@@ -3565,8 +3521,7 @@ readPlace state::compiler,value::value,register::[char]:  --| gets the number at
     e i base="rax" codeWith state,"mov eax,%",(value.code)
       s value.code="eax"
     HALT
-  jumpLabel state,rare#int
-  jumpLabel state,back#int
+  map jumpLabel state,~ (rare#int,back#int)
   codeBoth state,"cmp %,2; jb @$",(base),(rare)
   i value.type=1 codeBoth state,"movss xmm0,[%+$]; @$:",(base),(value.offset,back)
     rareBoth state,"@$: mov rax,%; neg eax; add eax,null; movd xmm0,eax; jmp @$",(base),(rare,back)
@@ -3575,6 +3530,36 @@ readPlace state::compiler,value::value,register::[char]:  --| gets the number at
     rareBoth state,"@$: mov rax,%; neg eax; add eax,null; jmp @$",(base),(rare,back)
     s value.code="eax"
 --| works out the value of an expression. value says where it ends up: eax, xmm0, a variable, or nowhere if it's a number that's known already
+--| Built-in numeric calls evaluate arguments once, left to right.
+numericCall state::compiler,node::node,value::value:
+  s name=node.text#[char,1000],count=1#int,whole=name="abs"|name="min"|name="max"|name="clamp"#bool,args#[value,3,together],ints=state.held.ints,floats=state.held.floats#int,operation#[char,60]
+  s:name="min"|name="max"|name="atan2" count=2
+  s:name="clamp" count=3
+  i whole=false&name!="floor"&name!="ceil"&name!="round"&name!="sin"&name!="cos"&name!="tan"&name!="atan2"&name!="log"&name!="arcsin"&name!="arccos"&name!="arctan" failWith state,"unknown numeric function %. For a subroutine put ~ in its output position",(name)
+    HALT
+  i node.items.len!=count failBoth state,"% needs $ arguments",(name),(count)
+    HALT
+  s state.held.goal=""
+  foreach item in node.items at pos:
+    valueToCode state,state.nodes[item],args[pos]
+    HALT:state.failed
+    i args[pos].type>1|args[pos].type<-2 failWith state,"% needs numbers",(name)
+      HALT
+    s:args[pos].type=1 whole=false
+    finish state,args[pos]
+    saveValue state,args[pos]
+  s state.held.ints=ints,state.held.floats=floats
+  addSteps state,1
+  i whole loadInt state,args[0],"eax"
+    loadInt:count>1 state,args[1],"ecx"
+    loadInt:count>2 state,args[2],"edx"
+    s value.type=0,value.code="eax",operation="integer"
+  e loadFloat state,args[0],"xmm0",true
+    loadFloat:count>1 state,args[1],"xmm1",true
+    loadFloat:count>2 state,args[2],"xmm2",true
+    s value.type=1,value.code="xmm0",operation="numeric"
+  concat operation,name
+  codeWith state,"call %",(operation)
 valueToCode state::compiler,node::node,value::value 1000000:
   s left#value,place,ints,floats,again#int,found=false#bool
   clearValue value
@@ -3584,6 +3569,7 @@ valueToCode state::compiler,node::node,value::value 1000000:
       HALT
   i node.kind="number" setConstant value,0,node.text#int
     s value.isWritten=true
+  e i node.kind="numeric" numericCall state,node,value
   e i node.kind="fraction" setConstant value,1,node.text#float#int
   e i node.kind="letter" setConstant value,2,node.text[0]#int
   e i node.kind="text" literalToCode state,node,value
@@ -3951,8 +3937,7 @@ floatMathToCode state::compiler,left::value,right::value,sign::char,value::value
       HALT
   codeWith state,"% xmm0,%",(name,from)
 yesToCode state::compiler,node::node,value::value:  --| turns a comparison, or something with & or |, into 1 or 0
-  jumpLabel state,no#int
-  jumpLabel state,end#int
+  map jumpLabel state,~ (no#int,end#int)
   jumpIf state,node,no,false
   codeNumbers state,"mov eax,1; jmp @$; @$: xor eax,eax; @$:",(end,no,end)
   s value.type=3,value.code="eax",value.isSafe=true,value.low=0,value.high=1
@@ -4028,8 +4013,7 @@ jumpIfCompare state::compiler,node::node,label::int,when::bool:  --| the part of
   e i left.type=1|right.type=1 s type=1
   i isEqual=false&type=3 fail state,"bools don't have an order"
     HALT
-  fixNothing left,type
-  fixNothing right,type
+  map fixNothing ~,type (left,right)
   i isEqual&type=1 jumpIfSameFloat state,left,right,label,wanted
   e i isEqual jumpIfSame state,left,right,type,label,wanted
   e i type=1 jumpIfFloatOrder state,left,right,node.text,label,when
@@ -4413,7 +4397,7 @@ storeNumber state::compiler,to::value,value::value,skip::int:
 --| are these two expressions written the same?
 isSameNode state::compiler,first::node,second::node,yes::bool 1000000:
   s yes=first.kind=second.kind&first.text=second.text
-  i first.kind="group"|first.kind="cast" s yes=false
+  i first.kind="group"|first.kind="numeric"|first.kind="cast" s yes=false
   e i yes&(first.kind="math"|first.kind="item"|first.kind="field"|first.kind="minus") isSameNode state,state.nodes[first.left],state.nodes[second.left],yes
     i yes&(first.kind="math"|first.kind="item") isSameNode state,state.nodes[first.right],state.nodes[second.right],yes
 isPlain state::compiler,node::node,yes::bool 1000000:  --| is this math with only variables and numbers?
@@ -4686,8 +4670,7 @@ passArguments state::compiler,parts::[[char,1000]],types::[int],changes::[bool],
         passArgument state,state.nodes[place],types[pos],changed,pos,sub
 inlineCall state::compiler,sub::int,parts::[[char,1000]]:  --| puts the lines of a subroutine where it gets called
   s oldCount=state.variableCount,oldFacts=state.factCount,oldDone=state.doneLabel,oldChanged=state.changedBy,firstHome=state.homeCount#int,places#[[char,20],50]
-  inlineArguments state,sub,parts,false
-  inlineArguments state,sub,parts,true
+  map inlineArguments state,sub,parts,~ (false,true)
   s places=state.held.places,state.held.places=null
   foreach variable in state.variables[oldCount..state.variableCount]:
     s variable.name=variable.path
@@ -4788,8 +4771,7 @@ doCall state::compiler:  --| calls a subroutine or command
   i state.isCommitting&sub=state.sub&state.subs[sub].inside=0 noteSelfCall state,parts
   i state.isCommitting&sub>=0 s:state.subs[sub].isPlanned!=true state.subs[sub].isStale=true
   s passing.held=-1
-  passArguments state,parts,types,changes,false,sub,passing
-  passArguments state,parts,types,changes,true,sub,passing
+  map passArguments state,parts,types,changes,~,sub,passing (false,true)
   i sub>=0&state.failed=false loadNumbers state,state.subs[sub],passing
   i state.isCounting&sub<0 addCommandSteps state,name,types
   e i state.isCounting addSteps state,1
@@ -5308,8 +5290,7 @@ fourInside state::compiler,line::line,words::[[char,1000]]:
     s yes=last.type=0&(last.isSafe|state.loops.four.isLooking)
   i yes=false|state.failed notFour state
     HALT
-  jumpLabel state,start#int
-  jumpLabel state,out#int
+  map jumpLabel state,~ (start#int,out#int)
   i last.isConstant s lastCode=last.code,wasKnown=wasKnown&first.low<last.low
   e s wasKnown=false
     fourPlace state,2,place,lastCode
@@ -5400,8 +5381,7 @@ checkShared state::compiler,normal::int:
 fourCode state::compiler,line::line,loop::loop:
   s home,most=state.loops.four.most,lowest,highest#int,isSafe,isKnown=loop.last[0]<10|loop.last[0]='-',isShort=false#bool,limit,base#[char,20],place#value
   s state.loops.four.taken=(0,0,0),state.loops.four.mask="",state.loops.four.inside=0
-  jumpLabel state,normal#int
-  jumpLabel state,start#int
+  map jumpLabel state,~ (normal#int,start#int)
   rangeOf state,state.variables[state.loops.four.variable].home,isSafe,lowest,highest
   findRows state,normal
   s:isKnown&loop.last#int-4<most most=loop.last#int-4
@@ -5663,8 +5643,7 @@ keepItems state::compiler,line::line,name::[char]:
   s at=0
   foreach known in arrays:
     i counts[at]>1 s text=known
-      concat text,"["
-      concat text,inside
+      map concat text,~ ("[",inside)
       s state.nodes=null
       parse state,text,place
       itemType state,state.nodes[place],type
@@ -5787,8 +5766,7 @@ startArray state::compiler,line::line,names::[[char,1000]],over::[char],loop::lo
   i value.isReal code state,"mov ecx,[rax]"
   e code state,"xor ecx,ecx; cmp rax,2; jb .none; mov ecx,[rax]; .none:"
   i open>=0 codeWith state,"mov edx,%; mov r8d,%; cmp edx,err; jge .empty; cmp r8d,err; jl .fine; .empty: xor edx,edx; xor r8d,r8d; .fine:",(firstCode,lastCode)
-    code state,"xor r9d,r9d; test edx,edx; cmovs edx,r9d; cmp r8d,ecx; cmovg r8d,ecx; mov ecx,r8d; sub ecx,edx; cmovl ecx,r9d"
-    code state,"test ecx,ecx; cmovle edx,r9d"
+    map code state,~ ("xor r9d,r9d; test edx,edx; cmovs edx,r9d; cmp r8d,ecx; cmovg r8d,ecx; mov ecx,r8d; sub ecx,edx; cmovl ecx,r9d","test ecx,ecx; cmovle edx,r9d")
     codeWith:indexed state,"mov %,edx",(loop.indexCode)
     timesSize state,loop,"rdx"
     code state,"add rax,rdx"
@@ -5848,8 +5826,7 @@ doIf state::compiler,line::line,end::int,next::int:
       s state.spots=oldSpots,next=line.end
       noteElse state,condition,oldFacts
       HALT
-  jumpLabel state,skip#int
-  jumpLabel state,after#int
+  map jumpLabel state,~ (skip#int,after#int)
   jumpUnless state,condition,skip
   s state.spots=oldSpots
   addSteps state,1
@@ -5902,8 +5879,7 @@ doCheck state::compiler:
   i state.words.len!=3 fail state,"a needs a condition and a text, like: a n=1 \"what's wrong\""
     HALT
   s state.subs[state.sub].isBusy=true
-  jumpLabel state,after#int
-  jumpLabel state,wrong
+  map jumpLabel state,~ (after#int,wrong)
   jumpUnless state,state.words[1],wrong
   s state.factCount=oldFacts
   codeNumbers state,"jmp @$; @$: mov [exitCode],1",(after,wrong)
@@ -5916,9 +5892,7 @@ doCheck state::compiler:
   concat place,": \""
   printThings state,place
   code state,"mov rcx,[testName]; call printText"
-  printThings state,"\": \""
-  printThings state,state.words[2]
-  printThings state,"'\\n'"
+  map printThings state,~ ("\": \"",state.words[2],"'\\n'")
   putLabel state,after
 printThings state::compiler,text::[char]:  --| writes things with commas between them
   s parts#[[char,1000],500],place,oldSpots=state.spots#int,value#value,yes#bool
@@ -6154,8 +6128,7 @@ addSub state::compiler,sub::subroutine:  --| turns a subroutine into machine cod
   openLine state,state.lines[sub.line]
   s state.rare="",state.variableCount=0,state.blockStart=0,state.frame=0,state.frameMost=0
   s state.homeCount=sub.firstHome,state.spots=0,state.spotsMost=0,state.callRoom=0,state.weight=1,state.loopLabel=0
-  jumpLabel state,state.doneLabel
-  jumpLabel state,out#int
+  map jumpLabel state,~ (state.doneLabel,out#int)
   i state.isSplitting startSplit state,sub
   e putLabel state,sub.label
   -- limits: how many calls are left. Calls to itself start after this
@@ -6244,8 +6217,7 @@ endSub state::compiler,sub::subroutine,limits::int,out::int,flag::[char]:
     i sub.uses[pos] s spot+=8
       i register[0]='x' codeBoth state,"movss %,[rbp-$]",(register),(spot)
       e codeBoth state,"mov %,[rbp-$]",(register),(spot)
-  code state,"leave; ret"
-  code state,state.rare
+  map code state,~ ("leave; ret",state.rare)
 newSpace state::compiler,size::int,label::int:  --| makes room for something that's 0 when the program starts
   jumpLabel state,label
   i state.isQuiet=false roundUp state.spaceSize,8
@@ -6408,10 +6380,8 @@ addTypes state::compiler 200:
   foreach type in state.types:
     i type.label!=null&type.isAdded!=true&state.failed=false s type.isAdded=true,again=true
       startData state,type.label
-      addBytes state,state.data,type.kind,4
-      addBytes state,state.data,type.fields.len,4
-      addBytes state,state.data,type.size,8
-      addBytes state,state.data,type.most,8
+      map addBytes state,state.data,~,4 (type.kind,type.fields.len)
+      map addBytes state,state.data,~,8 (type.size,type.most)
       i type.kind=4 typeToCode state,type.itemType,label
         addDataPlace state,state.types[type.itemType].label
       e addBytes state,state.data,0,8
@@ -6492,9 +6462,7 @@ listLines state::compiler,start::int:
 saveCoverage state::compiler:
   s name#[char,320],text#node,value#value
   nameOutput state,state.fileName,".coverage.txt",name
-  jumpLabel state,list#int
-  jumpLabel state,place#int
-  jumpLabel state,failed#int
+  map jumpLabel state,~ (list#int,place#int,failed#int)
   startData state,list
   listLines state,state.data.len
   concat state.data,state.file
@@ -6504,14 +6472,12 @@ saveCoverage state::compiler:
   codeNumbers state,"call flush; mov rcx,@$; mov edx,1073741824; mov r8d,2; call openFile; mov [rsp+48],rax; cmp rax,-1; je @$",(place,failed)
   codeNumbers state,"mov rcx,rax; mov rdx,@$; mov r8d,$; lea r9,[rsp+40]; mov qword [rsp+32],0; call [WriteFile]; mov rcx,[rsp+48]; call closeFile",(list,state.file.len)
   s text.kind="text",text.text="made "
-  concat text.text,name
-  concat text.text,"\n"
+  map concat text.text,~ (name,"\n")
   literalToCode state,text,value
   codeWith state,"lea rcx,%; call printText; call finish",(value.code)
   putLabel state,failed
   s text.text="can't write "
-  concat text.text,name
-  concat text.text,"\n"
+  map concat text.text,~ (name,"\n")
   literalToCode state,text,value
   codeWith state,"lea rcx,%; call printText; mov [exitCode],1",(value.code)
 findMain state::compiler,main::int:  --| finds main, and fails if something is wrong with it
@@ -6725,8 +6691,7 @@ addNumbers state::compiler,type::int,path::[char],root::int,to::cost 100000:
     addCost state,to,all
   e foreach field in state.types[type].fields:
       s inside=path
-      concat inside,"."
-      concat inside,field.name
+      map concat inside,~ (".",field.name)
       addNumbers state,field.type,inside,root,to
 --| the smallest and biggest a number can be, if isKnown says the compiler can know it
 findBounds state::compiler,node::node,low::float,high::float 100000:
@@ -6830,8 +6795,7 @@ noteGiven state::compiler,part::[char],node::node,wanted::int,changed::bool,give
   e i isLength placeToCode state,state.nodes[node.left],false,value
     i node.text="max"&state.types[value.type].most>0 toFloat state.types[value.type].most,given.number
     e s given.text=value.path,given.root=value.root
-      concat given.text,"."
-      concat given.text,node.text
+      map concat given.text,~ (".",node.text)
   e i node.kind="name"|node.kind="field"|node.kind="item" findVariable state,node.text,variable
     i node.kind!="name"|variable>=0 placeToCode state,node,false,value
       s given=(value.path,value.root,value.type,-1)
@@ -7168,10 +7132,8 @@ addSubCost state::compiler,sub::subroutine,starts::[int]:  --| adds the part of 
     concat state.file,"</code> (included)</p>\n"
   pickLabels state,total  -- the labels get picked here, so they can go above the table
   foreach line in state.lines[sub.line+1..state.lines[sub.line].end]:
-    useMost state,sub.place,state.lineCosts[line.place]
-    useMost state,sub.place,state.lineRuns[line.place]
-    pickLabels state,state.lineCosts[line.place]
-    pickLabels state,state.lineRuns[line.place]
+    map useMost state,sub.place,~ (state.lineCosts[line.place],state.lineRuns[line.place])
+    map pickLabels state,~ (state.lineCosts[line.place],state.lineRuns[line.place])
   addMeanings state,sub.place
   concat state.file,"<table><thead><tr><th>Line</th><th>Code</th><th>Ops</th><th>Runs</th><th>Total</th><th>%</th></tr></thead><tbody>\n"
   fillIn state,state.file,"<tr><td>$</td><td><code>",(""),(state.lines[sub.line].number)
@@ -7192,24 +7154,10 @@ makePage state::compiler:  --| makes the whole page, in state.file
   s state.file=""
   concat state.file,"<!doctype html>\n<html lang='en'>\n<head>\n<meta charset='utf-8'>\n<meta name='viewport' content='width=device-width,initial-scale=1'>\n<title>Costs: "
   addShown state,state.fileName
-  concat state.file,"</title>\n<style>\n:root{color-scheme:light dark;--line:#8884}\n"
-  concat state.file,"body{max-width:70rem;margin:0 auto;padding:1rem;font:16px/1.5 system-ui}\n"
-  concat state.file,"code{font-family:Consolas,Menlo,monospace;white-space:pre-wrap}td code{display:block;overflow-wrap:anywhere}a{color:light-dark(#0b5cad,#7db7ff)}\n"
-  concat state.file,"h2{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}h2 span{margin-left:.5rem;font-weight:normal}td a{color:inherit}.model td{text-align:left;white-space:normal}.model code{display:inline}.model td:first-child{white-space:nowrap}\n"
-  concat state.file,"table{border-collapse:collapse;width:100%}th,td{padding:.2rem .6rem;text-align:right;vertical-align:top}th:nth-child(2),td:nth-child(2){text-align:left;min-width:12rem}td:nth-child(n+3){max-width:16rem;overflow-wrap:anywhere}h2,p,li{overflow-wrap:anywhere}td:last-child{white-space:nowrap}\n"
-  concat state.file,"thead{border-bottom:1px solid var(--line)}tbody tr{background:rgb(230 70 20/calc(var(--heat)*.6%))}\n"
+  map concat state.file,~ ("</title>\n<style>\n:root{color-scheme:light dark;--line:#8884}\n","body{max-width:70rem;margin:0 auto;padding:1rem;font:16px/1.5 system-ui}\n","code{font-family:Consolas,Menlo,monospace;white-space:pre-wrap}td code{display:block;overflow-wrap:anywhere}a{color:light-dark(#0b5cad,#7db7ff)}\n","h2{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}h2 span{margin-left:.5rem;font-weight:normal}td a{color:inherit}.model td{text-align:left;white-space:normal}.model code{display:inline}.model td:first-child{white-space:nowrap}\n","table{border-collapse:collapse;width:100%}th,td{padding:.2rem .6rem;text-align:right;vertical-align:top}th:nth-child(2),td:nth-child(2){text-align:left;min-width:12rem}td:nth-child(n+3){max-width:16rem;overflow-wrap:anywhere}h2,p,li{overflow-wrap:anywhere}td:last-child{white-space:nowrap}\n","thead{border-bottom:1px solid var(--line)}tbody tr{background:rgb(230 70 20/calc(var(--heat)*.6%))}\n")
   concat state.file,"@media(max-width:800px){table{display:block;overflow:auto}}\n</style>\n</head>\n<body>\n<h1>Costs: "
   addShown state,state.fileName
-  concat state.file,"</h1>\n<details><summary>Cost model</summary>\n<table class='model'><tbody>\n"
-  concat state.file,"<tr><td>1</td><td>arithmetic, comparison, logic, index, store, print, branch test, loop iteration, call, command</td></tr>\n"
-  concat state.file,"<tr><td>1 per element</td><td>array and text copy, print, compare</td></tr>\n"
-  concat state.file,"<tr><td>0</td><td>variable, field, <code>.len</code> and <code>.max</code> reads</td></tr>\n"
-  concat state.file,"<tr><td>max</td><td>branches of <code>i</code>/<code>e i</code>/<code>e</code></td></tr>\n"
-  concat state.file,"<tr><td>sum</td><td>callee cost, included in the calling line</td></tr>\n"
-  concat state.file,"<tr><td><code>[]</code></td><td>max over all elements</td></tr>\n"
-  concat state.file,"<tr><td>~</td><td>estimate, never below the true max (too many recursive call paths to count exactly)</td></tr>\n"
-  concat state.file,"<tr><td>excluded</td><td>blocking time (<code>z</code>, <code>r</code>, <code>y</code>, <code>d</code>), null fill of skipped indexes</td></tr>\n"
-  concat state.file,"</tbody></table>\n</details>\n"
+  map concat state.file,~ ("</h1>\n<details><summary>Cost model</summary>\n<table class='model'><tbody>\n","<tr><td>1</td><td>arithmetic, comparison, logic, index, store, print, branch test, loop iteration, call, command</td></tr>\n","<tr><td>1 per element</td><td>array and text copy, print, compare</td></tr>\n","<tr><td>0</td><td>variable, field, <code>.len</code> and <code>.max</code> reads</td></tr>\n","<tr><td>max</td><td>branches of <code>i</code>/<code>e i</code>/<code>e</code></td></tr>\n","<tr><td>sum</td><td>callee cost, included in the calling line</td></tr>\n","<tr><td><code>[]</code></td><td>max over all elements</td></tr>\n","<tr><td>~</td><td>estimate, never below the true max (too many recursive call paths to count exactly)</td></tr>\n","<tr><td>excluded</td><td>blocking time (<code>z</code>, <code>r</code>, <code>y</code>, <code>d</code>), null fill of skipped indexes</td></tr>\n","</tbody></table>\n</details>\n")
   -- the subroutines are added up first, so the list at the top can show them all
   s state.stackSize=0,state.walks=0,state.depth=0,state.lowest=1000000,state.isRough=false,state.isEstimate=false
   foreach sub in state.subs:
@@ -7309,49 +7257,29 @@ addPlaceRoutines state::compiler:
   -- the position in ecx loops around edx. Jumps if below when it's null or err
   i yes assemble state,"cmp ecx,err; jge .bad; test ecx,ecx; js .low; sub ecx,edx; cmp ecx,edx; jae .far; clc; ret; .low: add ecx,edx; js .far; clc; ret"
     -- more than one turn away
-    assemble state,".far: push rax; mov eax,ecx; mov ecx,edx; cdq; idiv ecx; add ecx,edx; test edx,edx; cmovns ecx,edx; pop rax; clc; ret"
-    assemble state,".bad: stc; ret"
+    map assemble state,~ (".far: push rax; mov eax,ecx; mov ecx,edx; cdq; idiv ecx; add ecx,edx; test edx,edx; cmovns ecx,edx; pop rax; clc; ret",".bad: stc; ret")
   routine state,"clear",yes
   assemble:yes state,"mov r8d,null; jmp clearTo"  -- rcx: a place, rdx: its type
   routine state,"clearToErr",yes
   assemble:yes state,"mov r8d,err; jmp clearTo"
   routine state,"clearTo",yes
   i yes assemble state,"mov eax,[rdx]; cmp eax,4; je .array; ja .type; mov [rcx],r8d; ret; .array: mov [rcx],0; ret"
-    assemble state,".type: push rbx; push rsi; push rdi; mov rsi,rcx; lea rbx,[rdx+32]; mov edi,[rdx+4]"
-    assemble state,".next: dec edi; js .end; mov rcx,[rbx]; add rcx,rsi; mov rdx,[rbx+8]; call clearTo; add rbx,16; jmp .next"
-    assemble state,".end: pop rdi; pop rsi; pop rbx; ret"
+    map assemble state,~ (".type: push rbx; push rsi; push rdi; mov rsi,rcx; lea rbx,[rdx+32]; mov edi,[rdx+4]",".next: dec edi; js .end; mov rcx,[rbx]; add rcx,rsi; mov rdx,[rbx+8]; call clearTo; add rbx,16; jmp .next",".end: pop rdi; pop rsi; pop rbx; ret")
   routine state,"grow",yes
   -- makes every spot of the array at r8 up to position ecx. rdx: its type. Keeps rax and rcx the same
   i yes assemble state,"mov rdx,[rdx+24]; mov r9d,[r8]; cmp [rdx],4; jae .big"
-    assemble state,".small: mov [r8+r9*4+4],null; inc r9d; cmp r9d,ecx; jle .small; mov [r8],r9d; ret"
-    assemble state,".big: push rax; push rcx; push rbx; push rsi; push rdi; push r12; push r13; mov rbx,rdx; mov rsi,r8; mov r12d,ecx; mov r13d,r9d"
-    assemble state,"mov rdi,[rbx+8]; imul rdi,r13; lea rdi,[rsi+rdi+4]"
-    assemble state,".next: mov rcx,rdi; mov rdx,rbx; call clear; add rdi,[rbx+8]; inc r13d; cmp r13d,r12d; jle .next"
-    assemble state,"mov [rsi],r13d; pop r13; pop r12; pop rdi; pop rsi; pop rbx; pop rcx; pop rax; ret"
+    map assemble state,~ (".small: mov [r8+r9*4+4],null; inc r9d; cmp r9d,ecx; jle .small; mov [r8],r9d; ret",".big: push rax; push rcx; push rbx; push rsi; push rdi; push r12; push r13; mov rbx,rdx; mov rsi,r8; mov r12d,ecx; mov r13d,r9d","mov rdi,[rbx+8]; imul rdi,r13; lea rdi,[rsi+rdi+4]",".next: mov rcx,rdi; mov rdx,rbx; call clear; add rdi,[rbx+8]; inc r13d; cmp r13d,r12d; jle .next","mov [rsi],r13d; pop r13; pop r12; pop rdi; pop rsi; pop rbx; pop rcx; pop rax; ret")
   routine state,"copy",yes
   -- to the place at rcx with the type in rdx, from the one at r8 with the type in r9
   i yes assemble state,"cmp rcx,2; jb .end; cmp rcx,r8; je .end; test r8,r8; je clear; cmp r8,1; je clearToErr"
-    assemble state,"mov eax,[rdx]; cmp eax,4; je .array; ja near .type; mov eax,[r8]; mov [rcx],eax; .end: ret"
-    assemble state,".array: mov eax,[r8]; cmp eax,[rdx+16]; cmovg eax,[rdx+16]; mov r10,[rdx+24]; cmp [r10],4; jae .big; mov [rcx],eax; cmp eax,24; jg .many"
-    assemble state,".small: dec eax; js .end; mov r10d,[r8+rax*4+4]; mov [rcx+rax*4+4],r10d; jmp .small"
-    assemble state,".many: push rsi; push rdi; lea rdi,[rcx+4]; lea rsi,[r8+4]; mov ecx,eax; copyints; pop rdi; pop rsi; ret"
-    assemble state,".big: push rbx; push rsi; push rdi; push r12; push r13; push r14; mov r12,[rdx+24]; mov r13,[r9+24]; mov edi,eax; mov r14d,eax; push rcx; push r8; lea rbx,[rcx+4]; lea rsi,[r8+4]"
-    assemble state,".item: dec edi; js .full; mov rcx,rbx; mov rdx,r12; mov r8,rsi; mov r9,r13; call copy; add rbx,[r12+8]; add rsi,[r13+8]; jmp .item"
-    assemble state,".full: pop r8; pop rcx; mov [rcx],r14d; pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret"
-    assemble state,".type: push rbx; push rsi; push rdi; push r12; push r13; mov rbx,rcx; mov rsi,r8; mov edi,[rdx+4]; lea r12,[rdx+32]; lea r13,[r9+32]"
-    assemble state,".field: dec edi; js .done; mov rcx,[r12]; add rcx,rbx; mov rdx,[r12+8]; mov r8,[r13]; add r8,rsi; mov r9,[r13+8]; call copy; add r12,16; add r13,16; jmp .field"
-    assemble state,".done: pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret"
+    map assemble state,~ ("mov eax,[rdx]; cmp eax,4; je .array; ja near .type; mov eax,[r8]; mov [rcx],eax; .end: ret",".array: mov eax,[r8]; cmp eax,[rdx+16]; cmovg eax,[rdx+16]; mov r10,[rdx+24]; cmp [r10],4; jae .big; mov [rcx],eax; cmp eax,24; jg .many",".small: dec eax; js .end; mov r10d,[r8+rax*4+4]; mov [rcx+rax*4+4],r10d; jmp .small",".many: push rsi; push rdi; lea rdi,[rcx+4]; lea rsi,[r8+4]; mov ecx,eax; copyints; pop rdi; pop rsi; ret",".big: push rbx; push rsi; push rdi; push r12; push r13; push r14; mov r12,[rdx+24]; mov r13,[r9+24]; mov edi,eax; mov r14d,eax; push rcx; push r8; lea rbx,[rcx+4]; lea rsi,[r8+4]",".item: dec edi; js .full; mov rcx,rbx; mov rdx,r12; mov r8,rsi; mov r9,r13; call copy; add rbx,[r12+8]; add rsi,[r13+8]; jmp .item",".full: pop r8; pop rcx; mov [rcx],r14d; pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret")
+    map assemble state,~ (".type: push rbx; push rsi; push rdi; push r12; push r13; mov rbx,rcx; mov rsi,r8; mov edi,[rdx+4]; lea r12,[rdx+32]; lea r13,[r9+32]",".field: dec edi; js .done; mov rcx,[r12]; add rcx,rbx; mov rdx,[r12+8]; mov r8,[r13]; add r8,rsi; mov r9,[r13+8]; call copy; add r12,16; add r13,16; jmp .field",".done: pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret")
   routine state,"swap",yes
   -- the places at rcx and r8, with the types in rdx and r9
   i yes assemble state,"cmp rcx,2; jb .end; cmp r8,2; jb .end; cmp rcx,r8; je .end; cmp [rdx],6; je near .fields; cmp [r9],6; je near .fields; cmp rdx,r9; jne .copies; mov rdx,[rdx+8]"
-    assemble state,".next: mov eax,[rcx+rdx-4]; mov r9d,[r8+rdx-4]; mov [rcx+rdx-4],r9d; mov [r8+rdx-4],eax; sub rdx,4; jg .next; .end: ret"
-    assemble state,".copies: push rbx; push rsi; push rdi; push r12; push r13; mov rbx,rcx; mov rsi,rdx; mov rdi,r8; mov r12,r9; mov rcx,[rdx+8]; call takeMemory; test rax,rax; je .full; mov r13,rax"
-    assemble state,"mov rcx,r13; mov rdx,rsi; mov r8,rbx; mov r9,rsi; call copy; mov rcx,rbx; mov rdx,rsi; mov r8,rdi; mov r9,r12; call copy"
-    assemble state,"mov rcx,rdi; mov rdx,r12; mov r8,r13; mov r9,rsi; call copy; mov rcx,[rsi+8]; call giveMemory"
-    assemble state,".full: pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret"
+    map assemble state,~ (".next: mov eax,[rcx+rdx-4]; mov r9d,[r8+rdx-4]; mov [rcx+rdx-4],r9d; mov [r8+rdx-4],eax; sub rdx,4; jg .next; .end: ret",".copies: push rbx; push rsi; push rdi; push r12; push r13; mov rbx,rcx; mov rsi,rdx; mov rdi,r8; mov r12,r9; mov rcx,[rdx+8]; call takeMemory; test rax,rax; je .full; mov r13,rax","mov rcx,r13; mov rdx,rsi; mov r8,rbx; mov r9,rsi; call copy; mov rcx,rbx; mov rdx,rsi; mov r8,rdi; mov r9,r12; call copy","mov rcx,rdi; mov rdx,r12; mov r8,r13; mov r9,rsi; call copy; mov rcx,[rsi+8]; call giveMemory",".full: pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret")
     -- one of them is in a split array, and that's kind 6
-    assemble state,".fields: push rbx; push rsi; push rdi; push r12; push r13; mov rbx,rcx; mov rsi,r8; mov edi,[rdx+4]; lea r12,[rdx+32]; lea r13,[r9+32]"
-    assemble state,".field: dec edi; js .full; mov rcx,[r12]; add rcx,rbx; mov rdx,[r12+8]; mov r8,[r13]; add r8,rsi; mov r9,[r13+8]; call swap; add r12,16; add r13,16; jmp .field"
+    map assemble state,~ (".fields: push rbx; push rsi; push rdi; push r12; push r13; mov rbx,rcx; mov rsi,r8; mov edi,[rdx+4]; lea r12,[rdx+32]; lea r13,[r9+32]",".field: dec edi; js .full; mov rcx,[r12]; add rcx,rbx; mov rdx,[r12+8]; mov r8,[r13]; add r8,rsi; mov r9,[r13+8]; call swap; add r12,16; add r13,16; jmp .field")
   routine state,"memoryOf",yes
   -- the memory of this core's calls goes in r9: its block, and one to spare. Keeps rcx the same
   assemble:yes state,"push rbp; mov rbp,rsp; sub rsp,48; and rsp,-16; mov [rbp-8],rcx; mov ecx,[memorySlot]; call [TlsGetValue]; mov r9,rax; mov rcx,[rbp-8]; leave; ret"
@@ -7360,12 +7288,9 @@ addPlaceRoutines state::compiler:
   -- starting with the block before it, how much is used and how much fits
   i yes i state.usesCores assemble state,"call memoryOf"
     e assemble state,"mov r9,block"
-    assemble state,"add rcx,7; and rcx,-8; mov rdx,[r9]; test rdx,rdx; je .new; mov rax,[rdx+8]; lea r8,[rax+rcx]; cmp r8,[rdx+16]; jg .new; mov [rdx+8],r8; lea rax,[rdx+rax+32]; ret"
-    assemble state,".new: push rbx; push rsi; push rdi; mov rdi,r9; mov rsi,rcx; mov rax,[rdi+8]; test rax,rax; je .grow; cmp rcx,[rax+16]; jg .grow; mov qword [rdi+8],0; jmp .use"
+    map assemble state,~ ("add rcx,7; and rcx,-8; mov rdx,[r9]; test rdx,rdx; je .new; mov rax,[rdx+8]; lea r8,[rax+rcx]; cmp r8,[rdx+16]; jg .new; mov [rdx+8],r8; lea rax,[rdx+rax+32]; ret",".new: push rbx; push rsi; push rdi; mov rdi,r9; mov rsi,rcx; mov rax,[rdi+8]; test rax,rax; je .grow; cmp rcx,[rax+16]; jg .grow; mov qword [rdi+8],0; jmp .use")
     -- each block is twice as big as the one before it, or only as big as it has to be if that doesn't fit
-    assemble state,".grow: mov rbx,524288; test rdx,rdx; je .size; mov rbx,[rdx+16]; .size: add rbx,rbx; cmp rcx,rbx; cmovg rbx,rcx"
-    assemble state,".ask: lea rcx,[rbx+32]; call getMemory; test rax,rax; jne .made; cmp rbx,rsi; mov rbx,rsi; jne .ask; jmp .full; .made: mov [rax+16],rbx"
-    assemble state,".use: mov rcx,[rdi]; mov [rax],rcx; mov [rax+8],rsi; mov [rdi],rax; add rax,32; .full: pop rdi; pop rsi; pop rbx; ret"
+    map assemble state,~ (".grow: mov rbx,524288; test rdx,rdx; je .size; mov rbx,[rdx+16]; .size: add rbx,rbx; cmp rcx,rbx; cmovg rbx,rcx",".ask: lea rcx,[rbx+32]; call getMemory; test rax,rax; jne .made; cmp rbx,rsi; mov rbx,rsi; jne .ask; jmp .full; .made: mov [rax+16],rbx",".use: mov rcx,[rdi]; mov [rax],rcx; mov [rax+8],rsi; mov [rdi],rax; add rax,32; .full: pop rdi; pop rsi; pop rbx; ret")
   routine state,"giveMemory",yes
   i yes i state.usesCores assemble state,"call memoryOf"
     e assemble state,"mov r9,block"
@@ -7382,8 +7307,39 @@ addPlaceRoutines state::compiler:
   routine state,"skipped",yes
   -- only says it the first time
   assemble:yes state,"cmp [saidSkipped],0; jne .end; mov [saidSkipped],1; push rcx; call flush; pop rcx; call printError; .end: ret"
+numericRoutines state::compiler:
+  s yes#bool,names=("floor","ceil","round","sin","cos","tan","atan2","log","arcsin","arccos","arctan")#[[char,12],11],name,entry#[char,60],call#[char,200]
+  foreach item in names:
+    s entry="numeric",name=item
+    concat entry,item
+    routine state,entry,yes
+    i yes s:item="arcsin" name="asin"
+      s:item="arccos" name="acos"
+      s:item="arctan" name="atan"
+      assemble state,"push rbp; mov rbp,rsp; sub rsp,64; and rsp,-16"
+      assemble:item!="atan2" state,"xorps xmm1,xmm1"
+      assemble state,"call isPair; jae .bad; call keepHeld; cvtss2sd xmm0,xmm0; cvtss2sd xmm1,xmm1"
+      build state,call,"call [%]; call toSingle; call bringHeld; leave; ret; .bad: mov eax,err; movd xmm0,eax; leave; ret",(name)
+      assemble state,call
+  routine state,"integerabs",yes
+  assemble:yes state,"cmp eax,err; jge .bad; test eax,eax; jns .end; neg eax; cmp eax,err; jl .end; .bad: mov eax,err; .end: ret"
+  routine state,"numericabs",yes
+  assemble:yes state,"movd eax,xmm0; and eax,null; cmp eax,2139095040; jb .end; mov eax,err; .end: movd xmm0,eax; ret"
+  routine state,"integermin",yes
+  assemble:yes state,"cmp eax,err; jge .bad; cmp ecx,err; jge .bad; cmp eax,ecx; cmovg eax,ecx; ret; .bad: mov eax,err; ret"
+  routine state,"integermax",yes
+  assemble:yes state,"cmp eax,err; jge .bad; cmp ecx,err; jge .bad; cmp eax,ecx; cmovl eax,ecx; ret; .bad: mov eax,err; ret"
+  routine state,"integerclamp",yes
+  assemble:yes state,"cmp eax,err; jge .bad; cmp edx,err; jge .bad; cmp ecx,edx; jg .bad; cmp eax,ecx; cmovl eax,ecx; cmp eax,edx; cmovg eax,edx; ret; .bad: mov eax,err; ret"
+  routine state,"numericmin",yes
+  assemble:yes state,"call isPair; jae .bad; ucomiss xmm0,xmm1; jbe .end; movaps xmm0,xmm1; .end: ret; .bad: mov eax,err; movd xmm0,eax; ret"
+  routine state,"numericmax",yes
+  assemble:yes state,"call isPair; jae .bad; ucomiss xmm0,xmm1; jae .end; movaps xmm0,xmm1; .end: ret; .bad: mov eax,err; movd xmm0,eax; ret"
+  routine state,"numericclamp",yes
+  assemble:yes state,"call isPair; jae .bad; movd eax,xmm2; and eax,null; cmp eax,2139095040; jae .bad; ucomiss xmm1,xmm2; ja .bad; ucomiss xmm0,xmm1; jae .upper; movaps xmm0,xmm1; .upper: ucomiss xmm0,xmm2; jbe .end; movaps xmm0,xmm2; .end: ret; .bad: mov eax,err; movd xmm0,eax; ret"
 addMathRoutines state::compiler:  --| math that takes more than a few instructions
   s yes#bool
+  numericRoutines state
   routine state,"divideInt",yes
   -- eax divided by ecx
   assemble:yes state,"cmp eax,err; jge .bad; cmp ecx,err; jge .bad; test ecx,ecx; je .bad; cdq; idiv ecx; ret; .bad: mov eax,err; ret"
@@ -7393,9 +7349,7 @@ addMathRoutines state::compiler:  --| math that takes more than a few instructio
     assemble state,".bad: mov eax,err; ret"
   routine state,"powerInt",yes
   i yes assemble state,"cmp eax,err; jge near .bad; cmp ecx,err; jge near .bad; mov r8d,eax; cmp eax,1; je .one; cmp eax,-1; je .minus; test eax,eax; je .zero; test ecx,ecx; js .none; mov eax,1"
-    assemble state,".next: dec ecx; js .end; imul eax,r8d; jo .bad; lea edx,[rax+2147483645]; cmp edx,-5; jae .bad; jmp .next; .end: ret; .none: xor eax,eax; ret"
-    assemble state,".minus: test ecx,1; jne .same; .one: mov eax,1; ret; .same: mov eax,-1; ret"
-    assemble state,".zero: test ecx,ecx; js .bad; je .one; ret; .bad: mov eax,err; ret"
+    map assemble state,~ (".next: dec ecx; js .end; imul eax,r8d; jo .bad; lea edx,[rax+2147483645]; cmp edx,-5; jae .bad; jmp .next; .end: ret; .none: xor eax,eax; ret",".minus: test ecx,1; jne .same; .one: mov eax,1; ret; .same: mov eax,-1; ret",".zero: test ecx,ecx; js .bad; je .one; ret; .bad: mov eax,err; ret")
   routine state,"sameBool",yes
   -- 1 if eax and ecx mean the same. Anything but 0, null and err is true
   assemble:yes state,"cmp eax,err; jge .exact; cmp ecx,err; jge .exact; test eax,eax; je .first; mov eax,1; .first: test ecx,ecx; je .exact; mov ecx,1; .exact: cmp eax,ecx; mov eax,0; jne .end; mov eax,1; .end: ret"
@@ -7420,26 +7374,19 @@ addTextRoutines state::compiler:  --| comparing text, and numbers in text
   routine state,"sameText",yes
   -- 1 if the texts at rcx and rdx are the same. Any null or err in them doesn't count
   i yes assemble state,"xor r8d,r8d; xor r9d,r9d; cmp rcx,2; jb .first; mov r8d,[rcx]; .first: cmp rdx,2; jb .second; mov r9d,[rdx]; .second: lea r8,[rcx+r8*4]; lea r9,[rdx+r9*4]"
-    assemble state,".next: cmp rcx,r8; jae .end; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .next"
-    assemble state,".other: cmp rdx,r9; jae .no; mov r10d,[rdx+4]; add rdx,4; cmp r10d,err; jge .other; cmp eax,r10d; je .next; .no: xor eax,eax; ret"
-    assemble state,".end: cmp rdx,r9; jae .yes; mov r10d,[rdx+4]; add rdx,4; cmp r10d,err; jge .end; xor eax,eax; ret; .yes: mov eax,1; ret"
+    map assemble state,~ (".next: cmp rcx,r8; jae .end; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .next",".other: cmp rdx,r9; jae .no; mov r10d,[rdx+4]; add rdx,4; cmp r10d,err; jge .other; cmp eax,r10d; je .next; .no: xor eax,eax; ret",".end: cmp rdx,r9; jae .yes; mov r10d,[rdx+4]; add rdx,4; cmp r10d,err; jge .end; xor eax,eax; ret; .yes: mov eax,1; ret")
   routine state,"trim",yes
   -- the text at rcx without the spaces around it: rcx is its first char and edx how many there are
   i yes assemble state,"xor edx,edx; cmp rcx,2; jb .end; mov edx,[rcx]; add rcx,4"
-    assemble state,".front: test edx,edx; jle .end; movzx eax,byte [rcx]; cmp eax,62; jne .back; add rcx,4; dec edx; jmp .front"
-    assemble state,".back: movzx eax,byte [rcx+rdx*4-4]; cmp eax,62; jne .end; dec edx; jmp .back; .end: ret"
+    map assemble state,~ (".front: test edx,edx; jle .end; movzx eax,byte [rcx]; cmp eax,62; jne .back; add rcx,4; dec edx; jmp .front",".back: movzx eax,byte [rcx+rdx*4-4]; cmp eax,62; jne .end; dec edx; jmp .back; .end: ret")
   routine state,"textToInt",yes
   -- '+' and '-' are 73 and 75
   i yes assemble state,"call trim; xor r9d,r9d; test edx,edx; jle .bad; movzx eax,byte [rcx]; cmp eax,75; jne .plus; inc r9d; jmp .sign; .plus: cmp eax,73; jne .digits; .sign: add rcx,4; dec edx; je .bad"
-    assemble state,".digits: xor r8d,r8d; .next: movzx eax,byte [rcx]; cmp eax,9; ja .bad; imul r8d,r8d,10; jo .bad; add r8d,eax; jo .bad; add rcx,4; dec edx; jne .next"
-    assemble state,"mov eax,r8d; cmp eax,err; jge .bad; test r9d,r9d; je .end; neg eax; .end: ret; .bad: mov eax,err; ret"
+    map assemble state,~ (".digits: xor r8d,r8d; .next: movzx eax,byte [rcx]; cmp eax,9; ja .bad; imul r8d,r8d,10; jo .bad; add r8d,eax; jo .bad; add rcx,4; dec edx; jne .next","mov eax,r8d; cmp eax,err; jge .bad; test r9d,r9d; je .end; neg eax; .end: ret; .bad: mov eax,err; ret")
   routine state,"textToFloat",yes
   -- checks each char and then lets Windows work it out
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,112; and rsp,-16; call trim; cmp edx,63; ja near .bad; xor r8d,r8d; xor r9d,r9d; xor r10d,r10d"
-    assemble state,".next: cmp r8d,edx; jge .end; movzx eax,byte [rcx+r8*4]; cmp eax,9; ja .sign; inc r9d; jmp .add; .sign: cmp eax,76; jne .front; inc r10d; cmp r10d,1; jne .bad; jmp .add"
-    assemble state,".front: test r8d,r8d; jne .bad; cmp eax,73; je .add; cmp eax,75; jne .bad"
-    assemble state,".add: mov al,byte [asciiOf+rax]; mov byte [rsp+r8+32],al; inc r8d; jmp .next"
-    assemble state,".end: test r9d,r9d; je .bad; mov byte [rsp+r8+32],0; lea rcx,[rsp+32]; xor edx,edx; call [strtod]; call toSingle; leave; ret; .bad: mov eax,err; movd xmm0,eax; leave; ret"
+    map assemble state,~ (".next: cmp r8d,edx; jge .end; movzx eax,byte [rcx+r8*4]; cmp eax,9; ja .sign; inc r9d; jmp .add; .sign: cmp eax,76; jne .front; inc r10d; cmp r10d,1; jne .bad; jmp .add",".front: test r8d,r8d; jne .bad; cmp eax,73; je .add; cmp eax,75; jne .bad",".add: mov al,byte [asciiOf+rax]; mov byte [rsp+r8+32],al; inc r8d; jmp .next",".end: test r9d,r9d; je .bad; mov byte [rsp+r8+32],0; lea rcx,[rsp+32]; xor edx,edx; call [strtod]; call toSingle; leave; ret; .bad: mov eax,err; movd xmm0,eax; leave; ret")
 addPrintRoutines state::compiler:  --| w, and everything else that shows text
   s yes#bool
   routine state,"put",yes
@@ -7472,9 +7419,7 @@ addPrintRoutines state::compiler:  --| w, and everything else that shows text
   routine state,"printFloat",yes
   -- whole numbers that aren't too big are shown exactly, and the rest with 6 digits
   i yes assemble state,"movd eax,xmm0; mov ecx,eax; and ecx,null; cmp ecx,2139095040; jae .bad; cmp ecx,1482907561; jae .digits; cvttss2si rax,xmm0; cvtsi2ss xmm1,rax; ucomiss xmm0,xmm1; je printLong"
-    assemble state,".digits: push rbp; mov rbp,rsp; sub rsp,128; and rsp,-16; cvtss2sd xmm0,xmm0; movsd [rsp+48],xmm0; mov ecx,36; lea rdx,[rsp+64]; mov r8d,60; mov r9,floatWords; mov qword [rsp+32],0; lea rax,[rsp+48]; mov qword [rsp+40],rax"
-    assemble state,"call [__stdio_common_vsprintf]; lea rcx,[rsp+64]; call printWord; leave; ret"
-    assemble state,".bad: cmp eax,null; je printNothing; mov eax,err; jmp printNothing"
+    map assemble state,~ (".digits: push rbp; mov rbp,rsp; sub rsp,128; and rsp,-16; cvtss2sd xmm0,xmm0; movsd [rsp+48],xmm0; mov ecx,36; lea rdx,[rsp+64]; mov r8d,60; mov r9,floatWords; mov qword [rsp+32],0; lea rax,[rsp+48]; mov qword [rsp+40],rax","call [__stdio_common_vsprintf]; lea rcx,[rsp+64]; call printWord; leave; ret",".bad: cmp eax,null; je printNothing; mov eax,err; jmp printNothing")
   routine state,"printError",yes
   -- text at rcx, to where errors go
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,64; and rsp,-16; mov qword [rsp+48],rcx; xor r8d,r8d; .next: movzx eax,byte [rcx+r8]; inc r8d; test eax,eax; jne .next; dec r8d; mov [rsp+56],r8d"
@@ -7497,8 +7442,7 @@ addFileRoutines state::compiler:  --| files, typed lines, and the words after th
   routine state,"wordList",yes
   -- every word from position ecx on
   i yes assemble state,"push rbx; push rsi; push rdi; push r12; push r13; mov rbx,r8; mov rsi,rdx; mov edi,ecx; mov [rbx],0; xor r12d,r12d; lea r13,[r8+4]"
-    assemble state,".next: cmp r12d,[rsi+16]; jge .end; mov ecx,edi; call wordAt; test rax,rax; je .end; mov ecx,edi; mov rdx,[rsi+24]; mov r8,r13; call wordText; mov rdx,[rsi+24]; add r13,[rdx+8]; inc edi; inc r12d; mov [rbx],r12d; jmp .next"
-    assemble state,".end: pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret"
+    map assemble state,~ (".next: cmp r12d,[rsi+16]; jge .end; mov ecx,edi; call wordAt; test rax,rax; je .end; mov ecx,edi; mov rdx,[rsi+24]; mov r8,r13; call wordText; mov rdx,[rsi+24]; add r13,[rdx+8]; inc edi; inc r12d; mov [rbx],r12d; jmp .next",".end: pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret")
   routine state,"shortWord",yes
   -- the word at position ecx as text at rcx. It's empty if it has more than 100 chars, and rcx is 0 if there isn't one
   assemble:yes state,"call wordAt; mov rcx,rax; test rax,rax; je .end; mov rcx,wordRoom; xor edx,edx; .next: movzx r8d,byte [rax+rdx]; test r8d,r8d; je .fits; movzx r8d,byte [charOf+r8]; mov [rcx+rdx*4+4],r8d; inc edx; cmp edx,100; jle .next; xor edx,edx; .fits: mov [rcx],edx; .end: ret"
@@ -7527,8 +7471,7 @@ addFileRoutines state::compiler:  --| files, typed lines, and the words after th
   routine state,"yCommand",yes
   -- rbx gets the letters of the line, one byte each, all lowercase
   i yes assemble state,"push rbx; .again: call startInput; xor ebx,ebx; .next: call nextByte; cmp eax,32; je .next; cmp eax,13; je .next; cmp eax,10; je .line; test eax,eax; js .last; or eax,32; shl rbx,8; or rbx,rax; jmp .next"
-    assemble state,".last: mov edx,err; test rbx,rbx; je .end; .line: mov edx,1; cmp rbx,121; je .end; cmp rbx,7955827; je .end; xor edx,edx; cmp rbx,110; je .end; cmp rbx,28271; je .end; mov rcx,yesWords; call printWord; jmp .again"
-    assemble state,".end: mov rax,[rsp+16]; mov [rax],edx; pop rbx; ret"
+    map assemble state,~ (".last: mov edx,err; test rbx,rbx; je .end; .line: mov edx,1; cmp rbx,121; je .end; cmp rbx,7955827; je .end; xor edx,edx; cmp rbx,110; je .end; cmp rbx,28271; je .end; mov rcx,yesWords; call printWord; jmp .again",".end: mov rax,[rsp+16]; mov [rax],edx; pop rbx; ret")
   routine state,"startInput",yes
   -- shows what was written so far, then gets ready to read
   assemble:yes state,"call flush; cmp [askReady],0; jne .end; push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; mov [askReady],1; mov ecx,-10; call [GetStdHandle]; mov qword [inHandle],rax; leave; .end: ret"
@@ -7538,16 +7481,14 @@ addFileRoutines state::compiler:  --| files, typed lines, and the words after th
   routine state,"clobberCommand",yes
   -- r8d: how many it copies. They go to the start, so text and part can be the same array
   i yes assemble state,"mov rcx,[rsp+8]; mov rdx,[rsp+24]; mov edx,[rdx]; mov r8,[rsp+40]; mov r8d,[r8]; mov r9,[rsp+56]; mov r10,[rsp+64]; cmp r9,2; jb .end; xor eax,eax; cmp rcx,2; jb .none; cmp edx,err; jge .none; cmp r8d,err; jge .none"
-    assemble state,"mov r11d,[rcx]; cmp r8d,r11d; cmovg r8d,r11d; test edx,edx; cmovs edx,eax; test r8d,r8d; jle .none; sub r8d,edx; jle .none; mov r10d,[r10+16]; cmp r8d,r10d; cmovg r8d,r10d; lea rcx,[rcx+rdx*4]; xor edx,edx"
-    assemble state,".next: mov eax,[rcx+rdx*4+4]; mov [r9+rdx*4+4],eax; inc edx; cmp edx,r8d; jl .next; mov [r9],r8d; ret; .none: mov [r9],0; .end: ret"
+    map assemble state,~ ("mov r11d,[rcx]; cmp r8d,r11d; cmovg r8d,r11d; test edx,edx; cmovs edx,eax; test r8d,r8d; jle .none; sub r8d,edx; jle .none; mov r10d,[r10+16]; cmp r8d,r10d; cmovg r8d,r10d; lea rcx,[rcx+rdx*4]; xor edx,edx",".next: mov eax,[rcx+rdx*4+4]; mov [r9+rdx*4+4],eax; inc edx; cmp edx,r8d; jl .next; mov [r9],r8d; ret; .none: mov [r9],0; .end: ret")
   routine state,"startsWithCommand",yes
   i yes assemble state,"mov rcx,[rsp+8]; mov rdx,[rsp+24]; mov r8,[rsp+40]; xor eax,eax; cmp rcx,2; jb .end; cmp rdx,2; jb .end; mov r9d,[rdx]; mov r10d,[rcx]; cmp r9d,r10d; jg .end"
     assemble state,".next: dec r9d; js .yes; mov r10d,[rcx+r9*4+4]; mov r11d,[rdx+r9*4+4]; cmp r10d,r11d; je .next; jmp .end; .yes: mov eax,1; .end: mov [r8],eax; ret"
   routine state,"findCommand",yes
   -- r8d: the place it looks at. r10d: the last one where what it looks for still fits
   i yes assemble state,"push rbx; push rsi; push rdi; mov rcx,[rsp+32]; mov rdx,[rsp+48]; mov r8,[rsp+64]; mov r8d,[r8]; mov r9,[rsp+80]; mov eax,-1; cmp rcx,2; jb .end; cmp rdx,2; jb .end; cmp r8d,err; jge .end"
-    assemble state,"xor r10d,r10d; test r8d,r8d; cmovs r8d,r10d; mov r10d,[rcx]; mov r11d,[rdx]; sub r10d,r11d; .next: cmp r8d,r10d; jg .end; lea rsi,[rcx+r8*4]; xor ebx,ebx"
-    assemble state,".same: cmp ebx,r11d; jge .found; mov edi,[rdx+rbx*4+4]; cmp [rsi+rbx*4+4],edi; jne .differs; inc ebx; jmp .same; .differs: inc r8d; jmp .next; .found: mov eax,r8d; .end: mov [r9],eax; pop rdi; pop rsi; pop rbx; ret"
+    map assemble state,~ ("xor r10d,r10d; test r8d,r8d; cmovs r8d,r10d; mov r10d,[rcx]; mov r11d,[rdx]; sub r10d,r11d; .next: cmp r8d,r10d; jg .end; lea rsi,[rcx+r8*4]; xor ebx,ebx",".same: cmp ebx,r11d; jge .found; mov edi,[rdx+rbx*4+4]; cmp [rsi+rbx*4+4],edi; jne .differs; inc ebx; jmp .same; .differs: inc r8d; jmp .next; .found: mov eax,r8d; .end: mov [r9],eax; pop rdi; pop rsi; pop rbx; ret")
   routine state,"fileName",yes
   -- makes the text at rcx a name that Windows can read. rax is 0 if that can't be done
   i yes assemble state,"xor eax,eax; cmp rcx,2; jb .end; mov edx,[rcx]; xor r8d,r8d; mov r9d,edx; .next: dec r9d; js .done; mov r10d,[rcx+4]; add rcx,4; cmp r10d,err; jge .next; cmp r8d,1022; jg .end; movzx r10d,r10b; movzx r10d,byte [asciiOf+r10]; mov byte [nameRoom+r8],r10b; inc r8d; jmp .next"
@@ -7555,9 +7496,7 @@ addFileRoutines state::compiler:  --| files, typed lines, and the words after th
   routine state,"readFileCommand",yes
   -- keeps what's left of the typed lines, because files use the same room
   i yes assemble state,"push rbx; push rsi; push rdi; push r12; push r13; push r14; mov rbx,[rsp+72]; mov rsi,[rsp+80]; mov rdi,[rsp+88]; mov rcx,[rsp+56]; mov [rdi],0; call fileName; test rax,rax; je near .end"
-    assemble state,"mov rcx,rax; mov edx,null; inc edx; mov r8d,3; call openFile; cmp rax,-1; je near .end; mov r13,[inHandle]; mov r14d,[inCount]; sub r14d,[inAt]; mov qword [inHandle],rax; call keepTyped; cmp rbx,2; jb .first; mov [rbx],0; .first: xor r12d,r12d"
-    assemble state,".next: call nextByte; test eax,eax; js .done; cmp r12d,13; mov r12d,eax; jne .plain; cmp eax,10; je .plain; mov eax,13; call addChar; mov eax,r12d; .plain: cmp eax,13; je .next; call addChar; jmp .next"
-    assemble state,".done: mov eax,[readWell]; mov [rdi],eax; mov rcx,[inHandle]; call closeFile; mov qword [inHandle],r13; mov ecx,r14d; call backToTyped; .end: pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret"
+    map assemble state,~ ("mov rcx,rax; mov edx,null; inc edx; mov r8d,3; call openFile; cmp rax,-1; je near .end; mov r13,[inHandle]; mov r14d,[inCount]; sub r14d,[inAt]; mov qword [inHandle],rax; call keepTyped; cmp rbx,2; jb .first; mov [rbx],0; .first: xor r12d,r12d",".next: call nextByte; test eax,eax; js .done; cmp r12d,13; mov r12d,eax; jne .plain; cmp eax,10; je .plain; mov eax,13; call addChar; mov eax,r12d; .plain: cmp eax,13; je .next; call addChar; jmp .next",".done: mov eax,[readWell]; mov [rdi],eax; mov rcx,[inHandle]; call closeFile; mov qword [inHandle],r13; mov ecx,r14d; call backToTyped; .end: pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret")
   routine state,"keepTyped",yes
   assemble:yes state,"xor ecx,ecx; mov edx,[inAt]; .next: cmp edx,[inCount]; jge .end; movzx eax,byte [in+rdx]; mov byte [typed+rcx],al; inc ecx; inc edx; jmp .next; .end: mov [inAt],0; mov [inCount],0; ret"
   routine state,"backToTyped",yes
@@ -7570,9 +7509,7 @@ addFileRoutines state::compiler:  --| files, typed lines, and the words after th
   routine state,"writeFileCommand",yes
   -- goes through the same room as w, so what's in there is shown first
   i yes assemble state,"push rbx; push rsi; push rdi; push r12; push r13; mov rbx,[rsp+64]; mov rdi,[rsp+80]; call flush; mov rcx,[rsp+48]; mov [rdi],0; call fileName; test rax,rax; je near .end"
-    assemble state,"mov rcx,nameRoom; mov edx,1073741824; mov r8d,2; call openFile; cmp rax,-1; jne .open; call moveAway; mov rcx,nameRoom; mov edx,1073741824; mov r8d,2; call openFile; cmp rax,-1; je .end"
-    assemble state,".open: mov r12,[outHandle]; mov r13d,[exitCode]; mov qword [outHandle],rax; mov [exitCode],0; mov rcx,rbx; call printText; call flush; mov rcx,[outHandle]; call closeFile; xor eax,eax; cmp [exitCode],0; jne .bad; mov eax,1; .bad: mov [rdi],eax; mov qword [outHandle],r12; mov [exitCode],r13d"
-    assemble state,".end: pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret"
+    map assemble state,~ ("mov rcx,nameRoom; mov edx,1073741824; mov r8d,2; call openFile; cmp rax,-1; jne .open; call moveAway; mov rcx,nameRoom; mov edx,1073741824; mov r8d,2; call openFile; cmp rax,-1; je .end",".open: mov r12,[outHandle]; mov r13d,[exitCode]; mov qword [outHandle],rax; mov [exitCode],0; mov rcx,rbx; call printText; call flush; mov rcx,[outHandle]; call closeFile; xor eax,eax; cmp [exitCode],0; jne .bad; mov eax,1; .bad: mov [rdi],eax; mov qword [outHandle],r12; mov [exitCode],r13d",".end: pop r13; pop r12; pop rdi; pop rsi; pop rbx; ret")
   routine state,"moveAway",yes
   -- Windows can't replace a program that's running, but it can move it. That's how the compiler can make itself again
   assemble:yes state,"push rbp; mov rbp,rsp; sub rsp,592; and rsp,-16; call [GetLastError]; cmp eax,32; jne .end; mov ecx,260; lea rdx,[rsp+32]; call [GetTempPathA]; lea rcx,[rsp+32]; mov rdx,oldWord; xor r8d,r8d; lea r9,[rsp+304]; call [GetTempFileNameA]; mov rcx,nameRoom; lea rdx,[rsp+304]; mov r8d,1; call [MoveFileExA]; .end: leave; ret"
@@ -7591,23 +7528,17 @@ addIdentityRoutines state::compiler:  --| Windows identity and group checks
   -- Check the enabled SIDs of the caller. Only a converted SID needs freeing.
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,704; and rsp,-16; mov [rsp+56],r10; mov rax,[rbp+32]; mov [rax],err; mov rcx,[rbp+16]; call fileName; test rax,rax; je near .end"
     -- Reject missing characters instead of checking a shortened name.
-    assemble state,"mov rcx,[rbp+16]; cmp r8d,[rcx]; jne near .end; cmp byte [rax],83; jne .name; cmp byte [rax+1],45; jne .name"
-    assemble state,"mov rcx,rax; lea rdx,[rsp+64]; call [ConvertStringSidToSidA]; test eax,eax; je near .end; mov rdx,[rsp+64]; jmp near .check"
+    map assemble state,~ ("mov rcx,[rbp+16]; cmp r8d,[rcx]; jne near .end; cmp byte [rax],83; jne .name; cmp byte [rax+1],45; jne .name","mov rcx,rax; lea rdx,[rsp+64]; call [ConvertStringSidToSidA]; test eax,eax; je near .end; mov rdx,[rsp+64]; jmp near .check")
     -- 68 bytes for a SID and 512 for the domain. Accept groups, aliases and well-known groups.
-    assemble state,".name: mov qword [rsp+64],0; xor ecx,ecx; mov rdx,rax; lea r8,[rsp+96]; lea r9,[rsp+72]; mov [r9],68; lea rax,[rsp+176]; mov [rsp+32],rax; lea rax,[rsp+76]; mov [rax],512; mov [rsp+40],rax; lea rax,[rsp+80]; mov [rsp+48],rax; call [LookupAccountNameA]; test eax,eax; je .end"
-    assemble state,"mov eax,[rsp+80]; cmp eax,2; je .group; cmp eax,4; je .group; cmp eax,5; jne .end; .group: lea rdx,[rsp+96]"
-    assemble state,".check: mov rcx,[rsp+56]; lea r8,[rsp+84]; call [CheckTokenMembership]; test eax,eax; je .free; mov eax,[rsp+84]; mov rcx,[rbp+32]; mov [rcx],eax; .free: mov rcx,[rsp+64]; test rcx,rcx; je .end; call [LocalFree]; .end: leave; ret"
+    map assemble state,~ (".name: mov qword [rsp+64],0; xor ecx,ecx; mov rdx,rax; lea r8,[rsp+96]; lea r9,[rsp+72]; mov [r9],68; lea rax,[rsp+176]; mov [rsp+32],rax; lea rax,[rsp+76]; mov [rax],512; mov [rsp+40],rax; lea rax,[rsp+80]; mov [rsp+48],rax; call [LookupAccountNameA]; test eax,eax; je .end","mov eax,[rsp+80]; cmp eax,2; je .group; cmp eax,4; je .group; cmp eax,5; jne .end; .group: lea rdx,[rsp+96]",".check: mov rcx,[rsp+56]; lea r8,[rsp+84]; call [CheckTokenMembership]; test eax,eax; je .free; mov eax,[rsp+84]; mov rcx,[rbp+32]; mov [rcx],eax; .free: mov rcx,[rsp+64]; test rcx,rcx; je .end; call [LocalFree]; .end: leave; ret")
 addServerRoutines state::compiler:  --| receiving authenticated HTTPS requests
   s yes#bool
   routine state,"httpsListenCommand",yes
   -- One private HTTP.sys queue, URL group and server session. Require an explicit HTTPS host.
   i yes assemble state,"push rbp; mov rbp,rsp; push rdi; sub rsp,144; and rsp,-16; mov rax,[rbp+48]; mov [rax],0; cmp [serverOn],0; jne near .done; mov rcx,[rbp+32]; call authMode; test eax,eax; je near .done; mov [serverMode],eax"
-    assemble state,"mov rcx,[rbp+16]; call fileName; test rax,rax; je near .done; mov rcx,[rbp+16]; cmp r8d,[rcx]; jne near .done; cmp r8d,10; jl near .done; cmp [rax],1886680168; jne near .done; cmp [rax+4],791624307; jne near .done; cmp byte [rax+8],43; je near .done; cmp byte [rax+8],42; je near .done; cmp byte [rax+r8-1],47; jne near .done; mov rdi,serverPrefix; call wideText"
-    assemble state,"mov ecx,2; mov edx,1; xor r8d,r8d; call [HttpInitialize]; test eax,eax; jne near .done; mov [serverOn],1; mov ecx,2; mov rdx,serverSession; xor r8d,r8d; call [HttpCreateServerSession]; test eax,eax; jne near .failed"
-    assemble state,"mov rcx,[serverSession]; mov rdx,urlGroup; xor r8d,r8d; call [HttpCreateUrlGroup]; test eax,eax; jne near .failed; mov ecx,2; xor edx,edx; xor r8d,r8d; xor r9d,r9d; mov rax,serverQueue; mov [rsp+32],rax; call [HttpCreateRequestQueue]; test eax,eax; jne near .failed"
+    map assemble state,~ ("mov rcx,[rbp+16]; call fileName; test rax,rax; je near .done; mov rcx,[rbp+16]; cmp r8d,[rcx]; jne near .done; cmp r8d,10; jl near .done; cmp [rax],1886680168; jne near .done; cmp [rax+4],791624307; jne near .done; cmp byte [rax+8],43; je near .done; cmp byte [rax+8],42; je near .done; cmp byte [rax+r8-1],47; jne near .done; mov rdi,serverPrefix; call wideText","mov ecx,2; mov edx,1; xor r8d,r8d; call [HttpInitialize]; test eax,eax; jne near .done; mov [serverOn],1; mov ecx,2; mov rdx,serverSession; xor r8d,r8d; call [HttpCreateServerSession]; test eax,eax; jne near .failed","mov rcx,[serverSession]; mov rdx,urlGroup; xor r8d,r8d; call [HttpCreateUrlGroup]; test eax,eax; jne near .failed; mov ecx,2; xor edx,edx; xor r8d,r8d; xor r9d,r9d; mov rax,serverQueue; mov [rsp+32],rax; call [HttpCreateRequestQueue]; test eax,eax; jne near .failed")
     -- HTTP_SERVER_AUTHENTICATION_INFO, then HTTP_BINDING_INFO. Register the URL last.
-    assemble state,"lea r8,[rsp+48]; mov eax,64; .zero: sub eax,8; mov qword [r8+rax],0; jne .zero; mov [r8],1; mov eax,[serverMode]; mov [r8+4],eax; mov byte [r8+10],1; mov rcx,[urlGroup]; xor edx,edx; mov r9d,64; call [HttpSetUrlGroupProperty]; test eax,eax; jne .failed"
-    assemble state,"mov rcx,[urlGroup]; mov edx,7; lea r8,[rsp+48]; mov qword [r8],1; mov rax,[serverQueue]; mov [r8+8],rax; mov r9d,16; call [HttpSetUrlGroupProperty]; test eax,eax; jne .failed; mov rcx,[urlGroup]; mov rdx,serverPrefix; xor r8d,r8d; xor r9d,r9d; call [HttpAddUrlToUrlGroup]; test eax,eax; jne .failed; mov rax,[rbp+48]; mov [rax],1; jmp .done; .failed: call httpsCloseCommand; .done: mov rdi,[rbp-8]; leave; ret"
+    map assemble state,~ ("lea r8,[rsp+48]; mov eax,64; .zero: sub eax,8; mov qword [r8+rax],0; jne .zero; mov [r8],1; mov eax,[serverMode]; mov [r8+4],eax; mov byte [r8+10],1; mov rcx,[urlGroup]; xor edx,edx; mov r9d,64; call [HttpSetUrlGroupProperty]; test eax,eax; jne .failed","mov rcx,[urlGroup]; mov edx,7; lea r8,[rsp+48]; mov qword [r8],1; mov rax,[serverQueue]; mov [r8+8],rax; mov r9d,16; call [HttpSetUrlGroupProperty]; test eax,eax; jne .failed; mov rcx,[urlGroup]; mov rdx,serverPrefix; xor r8d,r8d; xor r9d,r9d; call [HttpAddUrlToUrlGroup]; test eax,eax; jne .failed; mov rax,[rbp+48]; mov [rax],1; jmp .done; .failed: call httpsCloseCommand; .done: mov rdi,[rbp-8]; leave; ret")
   routine state,"dropCaller",yes
   assemble:yes state,"mov qword [requestId],0; mov rcx,[callerToken]; test rcx,rcx; je .done; mov qword [callerToken],0; jmp closeCaller; .done: ret"
   routine state,"closeCaller",yes
@@ -7626,18 +7557,14 @@ addServerRoutines state::compiler:  --| receiving authenticated HTTPS requests
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,80; and rsp,-16; mov r12,[rbp+48]; mov [r12],err; mov rbx,[rbp+32]; mov rsi,[rbp+40]; cmp rbx,2; jb near .end; mov [rbx],0; cmp [serverOn],0; je near .end; mov rax,[requestId]; test rax,rax; je .waiting; mov ecx,403; xor edx,edx; call sendReply; jmp near .end; .waiting: mov rax,[rbp+16]; mov edi,[rax]; cmp edi,60000; ja near .end"
     assemble state,"call clearOver; mov rcx,[serverQueue]; xor edx,edx; xor r8d,r8d; mov r9,serverRequest; mov qword [rsp+32],65536; mov qword [rsp+40],0; mov rax,serverOver; mov [rsp+48],rax; call [HttpReceiveHttpRequest]; mov r8d,edi; call queueWait; cmp eax,258; je near .idle; cmp eax,234; jne .received; mov rax,serverRequest; mov rdx,[rax+16]; mov rcx,[serverQueue]; xor r8d,r8d; call [HttpCancelHttpRequest]; jmp near .end; .received: test eax,eax; jne near .end"
     -- Only trust HTTP.sys authentication metadata. Never take an identity from request headers.
-    assemble state,"mov rdi,serverRequest; mov rax,[rdi+16]; mov [requestId],rax; mov ecx,[rdi+848]; and ecx,65535; mov rdx,[rdi+856]; .info: dec ecx; js near .challenge; cmp [rdx],0; je .auth; add rdx,16; jmp .info"
-    assemble state,".auth: cmp [rdx+4],24; jb near .challenge; mov rax,[rdx+8]; cmp [rax],0; jne near .challenge; mov rcx,[rax+16]; test rcx,rcx; je near .challenge; mov [callerToken],rcx; cmp [rax+12],5; je .tls; cmp [serverMode],8; jne near .deny; cmp [rax+12],4; jne near .deny"
-    assemble state,".tls: mov rax,[rdi+840]; test rax,rax; je near .deny; cmp [rdi+36],3; jne .method; mov edx,[rdi+40]; shr edx,16; cmp edx,[rsi+16]; jg .long; mov rdi,[rdi+56]; .copy: dec edx; js .ready; movzx eax,byte [rdi]; inc rdi; call addChar; jmp .copy; .ready: mov [r12],1; jmp .end"
+    map assemble state,~ ("mov rdi,serverRequest; mov rax,[rdi+16]; mov [requestId],rax; mov ecx,[rdi+848]; and ecx,65535; mov rdx,[rdi+856]; .info: dec ecx; js near .challenge; cmp [rdx],0; je .auth; add rdx,16; jmp .info",".auth: cmp [rdx+4],24; jb near .challenge; mov rax,[rdx+8]; cmp [rax],0; jne near .challenge; mov rcx,[rax+16]; test rcx,rcx; je near .challenge; mov [callerToken],rcx; cmp [rax+12],5; je .tls; cmp [serverMode],8; jne near .deny; cmp [rax+12],4; jne near .deny",".tls: mov rax,[rdi+840]; test rax,rax; je near .deny; cmp [rdi+36],3; jne .method; mov edx,[rdi+40]; shr edx,16; cmp edx,[rsi+16]; jg .long; mov rdi,[rdi+56]; .copy: dec edx; js .ready; movzx eax,byte [rdi]; inc rdi; call addChar; jmp .copy; .ready: mov [r12],1; jmp .end")
     assemble state,".method: mov ecx,405; jmp .reject; .long: mov ecx,414; jmp .reject; .deny: mov ecx,403; jmp .reject; .challenge: mov ecx,401; .reject: xor edx,edx; call sendReply; test eax,eax; je .end; .idle: mov [r12],0; .end: lea rsp,[rbp-32]; pop r12; pop rdi; pop rsi; pop rbx; leave; ret"
   routine state,"httpsReplyCommand",yes
   assemble:yes state,"push rbp; mov rbp,rsp; sub rsp,32; and rsp,-16; mov rax,[rbp+16]; mov ecx,[rax]; mov rdx,[rbp+32]; call sendReply; mov rcx,[rbp+48]; mov [rcx],eax; leave; ret"
   routine state,"sendReply",yes
   -- HTTP_RESPONSE_V2 and one HTTP_DATA_CHUNK. Once called, the request can't be replied to again.
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; sub rsp,96; and rsp,-16; xor ebx,ebx; mov rax,[requestId]; test rax,rax; je near .end; cmp ecx,200; jl near .cancel; cmp ecx,599; jg near .cancel; mov rsi,serverResponse; mov eax,608; .zero: sub eax,8; mov qword [rsi+rax],0; jne .zero; mov [rsi+4],65537; mov [rsi+8],ecx; mov [rsi+56],8; mov rax,noStore; mov [rsi+64],rax; mov [rsi+248],10; mov rax,plainTextType; mov [rsi+256],rax"
-    assemble state,"cmp ecx,401; jne .body; mov [rsi+520],9; mov rax,challengeWord; mov [rsi+528],rax; .body: cmp rdx,2; jb near .send; mov ecx,[rdx]; test ecx,ecx; je .send; cmp ecx,65536; jg near .cancel; mov [rsi+536],1; lea rax,[rsi+576]; mov [rsi+544],rax; mov r8,replyBody; mov [rsi+584],r8; xor r9d,r9d"
-    assemble state,".copy: dec ecx; js .count; mov eax,[rdx+4]; add rdx,4; cmp eax,err; jge .copy; movzx eax,al; movzx eax,byte [asciiOf+rax]; mov byte [r8+r9],al; inc r9d; jmp .copy; .count: mov [rsi+592],r9d"
-    assemble state,".send: call clearOver; mov rcx,[serverQueue]; mov rdx,[requestId]; xor r8d,r8d; mov r9,rsi; mov qword [rsp+32],0; mov qword [rsp+40],0; mov qword [rsp+48],0; mov qword [rsp+56],0; mov rax,serverOver; mov [rsp+64],rax; mov qword [rsp+72],0; call [HttpSendHttpResponse]; mov r8d,10000; call queueWait; test eax,eax; jne .cancel; mov ebx,1; jmp .end"
+    map assemble state,~ ("cmp ecx,401; jne .body; mov [rsi+520],9; mov rax,challengeWord; mov [rsi+528],rax; .body: cmp rdx,2; jb near .send; mov ecx,[rdx]; test ecx,ecx; je .send; cmp ecx,65536; jg near .cancel; mov [rsi+536],1; lea rax,[rsi+576]; mov [rsi+544],rax; mov r8,replyBody; mov [rsi+584],r8; xor r9d,r9d",".copy: dec ecx; js .count; mov eax,[rdx+4]; add rdx,4; cmp eax,err; jge .copy; movzx eax,al; movzx eax,byte [asciiOf+rax]; mov byte [r8+r9],al; inc r9d; jmp .copy; .count: mov [rsi+592],r9d",".send: call clearOver; mov rcx,[serverQueue]; mov rdx,[requestId]; xor r8d,r8d; mov r9,rsi; mov qword [rsp+32],0; mov qword [rsp+40],0; mov qword [rsp+48],0; mov qword [rsp+56],0; mov rax,serverOver; mov [rsp+64],rax; mov qword [rsp+72],0; call [HttpSendHttpResponse]; mov r8d,10000; call queueWait; test eax,eax; jne .cancel; mov ebx,1; jmp .end")
     assemble state,".cancel: mov rcx,[serverQueue]; mov rdx,[requestId]; xor r8d,r8d; call [HttpCancelHttpRequest]; .end: call dropCaller; mov eax,ebx; lea rsp,[rbp-16]; pop rsi; pop rbx; leave; ret"
 addWebRoutines state::compiler:  --| asking a website for something
   s yes#bool
@@ -7651,50 +7578,31 @@ addWebRoutines state::compiler:  --| asking a website for something
   -- rcx request, rdx host, r8 mode. Keep WinHTTP's default intranet policy for Negotiate.
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,384; and rsp,-16; mov [rsp+96],rcx; mov [rsp+104],rdx; mov rcx,r8; call authMode; test eax,eax; je near .bad; mov [rsp+112],eax"
     -- Only DNS host characters can enter the HTTP service name.
-    assemble state,"mov rcx,[rsp+104]; mov rdx,serviceName; mov [rdx],1347703880; mov byte [rdx+4],47; xor r8d,r8d; .host: movzx eax,byte [rcx]; add rcx,2; test eax,eax; je .ready; cmp r8d,253; jge near .bad; cmp eax,45; je .copy; cmp eax,46; je .copy; cmp eax,48; jb near .bad; cmp eax,57; jle .copy; mov r9d,eax; or r9d,32; cmp r9d,97; jb near .bad; cmp r9d,122; jg near .bad; .copy: mov byte [rdx+r8+5],al; inc r8d; jmp .host"
-    assemble state,".ready: test r8d,r8d; je near .bad; mov byte [rdx+r8+5],0; mov rcx,[rsp+96]; cmp [rsp+112],16; je .strict; xor edx,edx; mov r8d,16; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; call [WinHttpSetCredentials]; test eax,eax; je .none; mov eax,2; .none: leave; ret"
+    map assemble state,~ ("mov rcx,[rsp+104]; mov rdx,serviceName; mov [rdx],1347703880; mov byte [rdx+4],47; xor r8d,r8d; .host: movzx eax,byte [rcx]; add rcx,2; test eax,eax; je .ready; cmp r8d,253; jge near .bad; cmp eax,45; je .copy; cmp eax,46; je .copy; cmp eax,48; jb near .bad; cmp eax,57; jle .copy; mov r9d,eax; or r9d,32; cmp r9d,97; jb near .bad; cmp r9d,122; jg near .bad; .copy: mov byte [rdx+r8+5],al; inc r8d; jmp .host",".ready: test r8d,r8d; je near .bad; mov byte [rdx+r8+5],0; mov rcx,[rsp+96]; cmp [rsp+112],16; je .strict; xor edx,edx; mov r8d,16; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; call [WinHttpSetCredentials]; test eax,eax; je .none; mov eax,2; .none: leave; ret")
     -- Disable automatic authentication before asking SSPI for Kerberos alone.
-    assemble state,".strict: mov edx,63; lea r8,[rsp+116]; mov [r8],4; mov r9d,4; call [WinHttpSetOption]; test eax,eax; je near .bad"
-    assemble state,"xor ecx,ecx; mov rdx,kerberosWord; mov r8d,2; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; mov qword [rsp+48],0; lea rax,[rsp+128]; mov [rsp+56],rax; lea rax,[rsp+160]; mov [rsp+64],rax; call [AcquireCredentialsHandleA]; test eax,eax; jne near .bad"
+    map assemble state,~ (".strict: mov edx,63; lea r8,[rsp+116]; mov [r8],4; mov r9d,4; call [WinHttpSetOption]; test eax,eax; je near .bad","xor ecx,ecx; mov rdx,kerberosWord; mov r8d,2; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; mov qword [rsp+48],0; lea rax,[rsp+128]; mov [rsp+56],rax; lea rax,[rsp+160]; mov [rsp+64],rax; call [AcquireCredentialsHandleA]; test eax,eax; jne near .bad")
     -- One outbound SSPI token. No delegation, saved credentials or access to the ticket cache.
-    assemble state,"mov [rsp+120],0; mov [rsp+176],0; mov [rsp+180],1; lea rax,[rsp+192]; mov [rsp+184],rax; mov [rsp+192],0; mov [rsp+196],2; mov qword [rsp+200],0"
-    assemble state,"lea rcx,[rsp+128]; xor edx,edx; mov r8,serviceName; mov r9d,256; mov qword [rsp+32],0; mov qword [rsp+40],16; mov qword [rsp+48],0; mov qword [rsp+56],0; lea rax,[rsp+144]; mov [rsp+64],rax; lea rax,[rsp+176]; mov [rsp+72],rax; lea rax,[rsp+168]; mov [rsp+80],rax; lea rax,[rsp+160]; mov [rsp+88],rax; call [InitializeSecurityContextA]; test eax,eax; js near .release; jne near .context"
-    assemble state,"mov rcx,[rsp+200]; mov edx,[rsp+192]; test edx,edx; je near .context; mov r8d,1073741825; mov r9,authRoom; add r9,50; lea rax,[rsp+124]; mov [rax],65536; mov [rsp+32],rax; call [CryptBinaryToStringW]; test eax,eax; je .clear"
-    assemble state,"mov rdx,authRoom; mov rcx,authPrefix; xor eax,eax; .prefix: mov r8d,[rcx+rax]; mov [rdx+rax],r8d; add eax,4; cmp eax,48; jl .prefix; mov byte [rdx+48],32; mov byte [rdx+49],0; mov rcx,[rsp+96]; mov r8d,-1; mov r9d,536870912; call [WinHttpAddRequestHeaders]; mov [rsp+120],eax"
-    assemble state,".clear: mov rcx,authRoom; mov edx,131128; .wipe: sub edx,8; mov qword [rcx+rdx],0; jne .wipe; .context: lea rcx,[rsp+144]; call [DeleteSecurityContext]; .release: mov rcx,[rsp+200]; test rcx,rcx; je .creds; call [FreeContextBuffer]; .creds: lea rcx,[rsp+128]; call [FreeCredentialsHandle]; mov eax,[rsp+120]; leave; ret; .bad: xor eax,eax; leave; ret"
+    map assemble state,~ ("mov [rsp+120],0; mov [rsp+176],0; mov [rsp+180],1; lea rax,[rsp+192]; mov [rsp+184],rax; mov [rsp+192],0; mov [rsp+196],2; mov qword [rsp+200],0","lea rcx,[rsp+128]; xor edx,edx; mov r8,serviceName; mov r9d,256; mov qword [rsp+32],0; mov qword [rsp+40],16; mov qword [rsp+48],0; mov qword [rsp+56],0; lea rax,[rsp+144]; mov [rsp+64],rax; lea rax,[rsp+176]; mov [rsp+72],rax; lea rax,[rsp+168]; mov [rsp+80],rax; lea rax,[rsp+160]; mov [rsp+88],rax; call [InitializeSecurityContextA]; test eax,eax; js near .release; jne near .context","mov rcx,[rsp+200]; mov edx,[rsp+192]; test edx,edx; je near .context; mov r8d,1073741825; mov r9,authRoom; add r9,50; lea rax,[rsp+124]; mov [rax],65536; mov [rsp+32],rax; call [CryptBinaryToStringW]; test eax,eax; je .clear")
+    map assemble state,~ ("mov rdx,authRoom; mov rcx,authPrefix; xor eax,eax; .prefix: mov r8d,[rcx+rax]; mov [rdx+rax],r8d; add eax,4; cmp eax,48; jl .prefix; mov byte [rdx+48],32; mov byte [rdx+49],0; mov rcx,[rsp+96]; mov r8d,-1; mov r9d,536870912; call [WinHttpAddRequestHeaders]; mov [rsp+120],eax",".clear: mov rcx,authRoom; mov edx,131128; .wipe: sub edx,8; mov qword [rcx+rdx],0; jne .wipe; .context: lea rcx,[rsp+144]; call [DeleteSecurityContext]; .release: mov rcx,[rsp+200]; test rcx,rcx; je .creds; call [FreeContextBuffer]; .creds: lea rcx,[rsp+128]; call [FreeCredentialsHandle]; mov eax,[rsp+120]; leave; ret; .bad: xor eax,eax; leave; ret")
   routine state,"webRequestCommand",yes
   assemble:yes state,"xor r10d,r10d; jmp askSite"
   routine state,"askSite",yes
   -- first copies everything it sends to memory of its own, because the answer can go in the same text
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,176; and rsp,-16; mov [rsp+152],r10; mov [rsp+56],0; call flush; mov rax,[rbp+128]; mov [rax],err; mov qword [rsp+72],0; mov qword [rsp+80],0; mov qword [rsp+88],0; mov [rsp+64],0; call [GetTickCount64]; mov [rsp+160],rax"
-    assemble state,"mov ecx,64; lea rdx,[rbp+16]; lea r9,[rbp+112]; .size: mov rax,[rdx]; cmp rax,2; jb .small; mov eax,[rax]; lea rcx,[rcx+rax*4]; .small: add rdx,16; cmp rdx,r9; jl .size; call getMemory; mov [rsp+168],rax; test rax,rax; je near .end; mov rdi,rax"
-    assemble state,"mov rcx,[rbp+16]; call wideText; mov [rsp+112],rax; mov rcx,[rbp+48]; call wideText; mov [rsp+120],rax; mov rcx,[rbp+64]; call wideText; mov [rsp+128],rax; mov rcx,[rbp+80]; call wideText; mov [rsp+136],rax"
-    assemble state,"mov [rsp+144],rdi; mov rcx,[rbp+96]; cmp rcx,2; jb .copied; mov edx,[rcx]; .copy: dec edx; js .copied; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .copy; movzx eax,al; movzx eax,byte [asciiOf+rax]; mov byte [rdi],al; inc rdi; jmp .copy; .copied: sub rdi,[rsp+144]"
-    assemble state,"mov ebx,8388608; mov rax,[rsp+152]; test rax,rax; je .scheme; mov rcx,[rbp+48]; call fileName; test rax,rax; je near .end; mov rcx,[rbp+48]; cmp r8d,[rcx]; jne near .end; jmp near .way; .scheme:"
+    map assemble state,~ ("mov ecx,64; lea rdx,[rbp+16]; lea r9,[rbp+112]; .size: mov rax,[rdx]; cmp rax,2; jb .small; mov eax,[rax]; lea rcx,[rcx+rax*4]; .small: add rdx,16; cmp rdx,r9; jl .size; call getMemory; mov [rsp+168],rax; test rax,rax; je near .end; mov rdi,rax","mov rcx,[rbp+16]; call wideText; mov [rsp+112],rax; mov rcx,[rbp+48]; call wideText; mov [rsp+120],rax; mov rcx,[rbp+64]; call wideText; mov [rsp+128],rax; mov rcx,[rbp+80]; call wideText; mov [rsp+136],rax","mov [rsp+144],rdi; mov rcx,[rbp+96]; cmp rcx,2; jb .copied; mov edx,[rcx]; .copy: dec edx; js .copied; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .copy; movzx eax,al; movzx eax,byte [asciiOf+rax]; mov byte [rdi],al; inc rdi; jmp .copy; .copied: sub rdi,[rsp+144]","mov ebx,8388608; mov rax,[rsp+152]; test rax,rax; je .scheme; mov rcx,[rbp+48]; call fileName; test rax,rax; je near .end; mov rcx,[rbp+48]; cmp r8d,[rcx]; jne near .end; jmp near .way; .scheme:")
     -- "http" and "https" as numbers. The other number tells Windows to use https
     assemble state,"mov rcx,[rbp+32]; call fileName; test rax,rax; je near .odd; cmp [nameRoom],1886680168; jne near .odd; xor ebx,ebx; cmp byte [nameRoom+4],0; je .way; mov ebx,8388608; cmp byte [nameRoom+4],115; jne near .odd; cmp byte [nameRoom+5],0; je .way; .odd: cmp [saidWay],0; jne near .end; mov [saidWay],1; mov rcx,wayWords; call printError; jmp near .end"
     -- the number after a : in the site. 0 is the normal one
-    assemble state,".way: xor r8d,r8d; mov rdx,[rsp+120]; .colon: movzx eax,byte [rdx]; add rdx,2; test eax,eax; je .open; cmp eax,58; jne .colon; mov byte [rdx-2],0; .digit: movzx eax,byte [rdx]; add rdx,2; test eax,eax; je .open; sub eax,48; js near .end; cmp eax,9; jg near .end; imul r8d,r8d,10; add r8d,eax; cmp r8d,65535; jg near .end; jmp .digit"
-    assemble state,".open: mov [rsp+96],r8d; mov rcx,agentWords; mov edx,4; xor r8d,r8d; xor r9d,r9d; mov qword [rsp+32],0; call [WinHttpOpen]; mov [rsp+72],rax; test rax,rax; je near .end; mov rcx,rax; mov edx,10000; mov r8d,10000; mov r9d,30000; mov qword [rsp+32],30000; call [WinHttpSetTimeouts]"
+    map assemble state,~ (".way: xor r8d,r8d; mov rdx,[rsp+120]; .colon: movzx eax,byte [rdx]; add rdx,2; test eax,eax; je .open; cmp eax,58; jne .colon; mov byte [rdx-2],0; .digit: movzx eax,byte [rdx]; add rdx,2; test eax,eax; je .open; sub eax,48; js near .end; cmp eax,9; jg near .end; imul r8d,r8d,10; add r8d,eax; cmp r8d,65535; jg near .end; jmp .digit",".open: mov [rsp+96],r8d; mov rcx,agentWords; mov edx,4; xor r8d,r8d; xor r9d,r9d; mov qword [rsp+32],0; call [WinHttpOpen]; mov [rsp+72],rax; test rax,rax; je near .end; mov rcx,rax; mov edx,10000; mov r8d,10000; mov r9d,30000; mov qword [rsp+32],30000; call [WinHttpSetTimeouts]")
     -- it never goes on to another address by itself, because Windows would send the headers there too
-    assemble state,"mov rcx,[rsp+72]; mov edx,88; lea r8,[rsp+104]; mov [r8],0; mov r9d,4; call [WinHttpSetOption]; test eax,eax; je near .end"
-    assemble state,"mov rcx,[rsp+72]; mov rdx,[rsp+120]; mov r8d,[rsp+96]; xor r9d,r9d; call [WinHttpConnect]; mov [rsp+80],rax; test rax,rax; je near .end; mov rcx,rax; mov rdx,[rsp+112]; mov r8,[rsp+128]; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; mov [rsp+48],rbx; call [WinHttpOpenRequest]; mov [rsp+88],rax; test rax,rax; je near .end"
-    assemble state,"mov rax,[rsp+152]; test rax,rax; je .headers; mov rcx,[rsp+88]; mov rdx,[rsp+120]; mov r8,[rbp+32]; call rax; test eax,eax; je near .end; mov [rsp+56],eax; jmp .send; .headers:"
-    assemble state,"mov rdx,[rsp+136]; cmp byte [rdx],0; je .send; mov rcx,[rsp+88]; mov r8d,-1; mov r9d,-1610612736; call [WinHttpAddRequestHeaders]; test eax,eax; je near .end"
-    assemble state,".send: mov rcx,[rsp+88]; xor edx,edx; xor r8d,r8d; mov r9,[rsp+144]; mov [rsp+32],rdi; mov [rsp+40],rdi; mov qword [rsp+48],0; call [WinHttpSendRequest]; test eax,eax; je .failed; mov rcx,[rsp+88]; xor edx,edx; call [WinHttpReceiveResponse]; test eax,eax; jne .status; .failed: cmp [rsp+56],2; jl near .end; call [GetLastError]; cmp eax,12032; je near .again; jmp near .end; .status:"
-    assemble state,"mov rcx,[rsp+88]; mov edx,536870931; xor r8d,r8d; lea r9,[rsp+100]; lea rax,[rsp+104]; mov [rax],4; mov [rsp+32],rax; mov qword [rsp+40],0; call [WinHttpQueryHeaders]; test eax,eax; je near .end"
+    map assemble state,~ ("mov rcx,[rsp+72]; mov edx,88; lea r8,[rsp+104]; mov [r8],0; mov r9d,4; call [WinHttpSetOption]; test eax,eax; je near .end","mov rcx,[rsp+72]; mov rdx,[rsp+120]; mov r8d,[rsp+96]; xor r9d,r9d; call [WinHttpConnect]; mov [rsp+80],rax; test rax,rax; je near .end; mov rcx,rax; mov rdx,[rsp+112]; mov r8,[rsp+128]; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; mov [rsp+48],rbx; call [WinHttpOpenRequest]; mov [rsp+88],rax; test rax,rax; je near .end","mov rax,[rsp+152]; test rax,rax; je .headers; mov rcx,[rsp+88]; mov rdx,[rsp+120]; mov r8,[rbp+32]; call rax; test eax,eax; je near .end; mov [rsp+56],eax; jmp .send; .headers:","mov rdx,[rsp+136]; cmp byte [rdx],0; je .send; mov rcx,[rsp+88]; mov r8d,-1; mov r9d,-1610612736; call [WinHttpAddRequestHeaders]; test eax,eax; je near .end")
+    map assemble state,~ (".send: mov rcx,[rsp+88]; xor edx,edx; xor r8d,r8d; mov r9,[rsp+144]; mov [rsp+32],rdi; mov [rsp+40],rdi; mov qword [rsp+48],0; call [WinHttpSendRequest]; test eax,eax; je .failed; mov rcx,[rsp+88]; xor edx,edx; call [WinHttpReceiveResponse]; test eax,eax; jne .status; .failed: cmp [rsp+56],2; jl near .end; call [GetLastError]; cmp eax,12032; je near .again; jmp near .end; .status:","mov rcx,[rsp+88]; mov edx,536870931; xor r8d,r8d; lea r9,[rsp+100]; lea rax,[rsp+104]; mov [rax],4; mov [rsp+32],rax; mov qword [rsp+40],0; call [WinHttpQueryHeaders]; test eax,eax; je near .end")
     -- Negotiate can need a challenge and a resend. Limit both the retries and elapsed time.
-    assemble state,"cmp [rsp+100],401; jne near .answer; cmp [rsp+56],2; jne near .answer; mov rcx,[rsp+88]; lea rdx,[rsp+104]; lea r8,[rsp+108]; lea r9,[rsp+60]; call [WinHttpQueryAuthSchemes]; test eax,eax; je near .answer; mov eax,[rsp+104]; and eax,16; je near .answer; cmp [rsp+60],0; jne near .answer; mov rcx,[rsp+88]; xor edx,edx; mov r8d,16; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; call [WinHttpSetCredentials]; test eax,eax; je near .end"
-    assemble state,".again: cmp [rsp+56],5; jge near .end; inc [rsp+56]; call [GetTickCount64]; sub rax,[rsp+160]; cmp rax,60000; jl near .send; jmp near .end; .answer:"
+    map assemble state,~ ("cmp [rsp+100],401; jne near .answer; cmp [rsp+56],2; jne near .answer; mov rcx,[rsp+88]; lea rdx,[rsp+104]; lea r8,[rsp+108]; lea r9,[rsp+60]; call [WinHttpQueryAuthSchemes]; test eax,eax; je near .answer; mov eax,[rsp+104]; and eax,16; je near .answer; cmp [rsp+60],0; jne near .answer; mov rcx,[rsp+88]; xor edx,edx; mov r8d,16; xor r9d,r9d; mov qword [rsp+32],0; mov qword [rsp+40],0; call [WinHttpSetCredentials]; test eax,eax; je near .end",".again: cmp [rsp+56],5; jge near .end; inc [rsp+56]; call [GetTickCount64]; sub rax,[rsp+160]; cmp rax,60000; jl near .send; jmp near .end; .answer:")
     -- Windows line ends become one char, like in readFile. It stops when the text is full or after a minute
-    assemble state,"mov rbx,[rbp+112]; mov rsi,[rbp+120]; cmp rbx,2; jb near .done; mov [rbx],0; xor r12d,r12d; .read: mov ecx,[rbx]; cmp ecx,[rsi+16]; jge near .done; call [GetTickCount64]; sub rax,[rsp+160]; cmp rax,60000; jg near .end"
-    assemble state,"mov rcx,[rsp+88]; lea rdx,[rsp+104]; call [WinHttpQueryDataAvailable]; test eax,eax; je near .end; mov r8d,[rsp+104]; test r8d,r8d; je near .last; mov eax,8192; cmp r8d,eax; cmovg r8d,eax; mov rcx,[rsp+88]; mov rdx,webRoom; lea r9,[rsp+104]; call [WinHttpReadData]; test eax,eax; je near .end; cmp [rsp+104],0; je near .last"
-    assemble state,"mov eax,[rsp+104]; add [rsp+64],eax; xor edi,edi; .next: movzx eax,byte [webRoom+rdi]; inc edi; cmp r12d,13; mov r12d,eax; jne .plain; cmp eax,10; je .plain; mov eax,13; call addChar; mov eax,r12d"
-    assemble state,".plain: cmp eax,13; je .added; call addChar; .added: cmp edi,[rsp+104]; jl .next; jmp near .read"
+    map assemble state,~ ("mov rbx,[rbp+112]; mov rsi,[rbp+120]; cmp rbx,2; jb near .done; mov [rbx],0; xor r12d,r12d; .read: mov ecx,[rbx]; cmp ecx,[rsi+16]; jge near .done; call [GetTickCount64]; sub rax,[rsp+160]; cmp rax,60000; jg near .end","mov rcx,[rsp+88]; lea rdx,[rsp+104]; call [WinHttpQueryDataAvailable]; test eax,eax; je near .end; mov r8d,[rsp+104]; test r8d,r8d; je near .last; mov eax,8192; cmp r8d,eax; cmovg r8d,eax; mov rcx,[rsp+88]; mov rdx,webRoom; lea r9,[rsp+104]; call [WinHttpReadData]; test eax,eax; je near .end; cmp [rsp+104],0; je near .last","mov eax,[rsp+104]; add [rsp+64],eax; xor edi,edi; .next: movzx eax,byte [webRoom+rdi]; inc edi; cmp r12d,13; mov r12d,eax; jne .plain; cmp eax,10; je .plain; mov eax,13; call addChar; mov eax,r12d",".plain: cmp eax,13; je .added; call addChar; .added: cmp edi,[rsp+104]; jl .next; jmp near .read")
     -- if it said how long the answer is and less than that came, it got cut off. A HEAD says it too, but nothing comes
-    assemble state,".last: cmp r12d,13; jne .whole; mov eax,13; call addChar; .whole: cmp [rsp+64],0; je .done; mov rcx,[rsp+88]; mov edx,536870917; xor r8d,r8d; lea r9,[rsp+104]; lea rax,[rsp+68]; mov [rax],4; mov [rsp+32],rax; mov qword [rsp+40],0; call [WinHttpQueryHeaders]; test eax,eax; je .done; mov eax,[rsp+64]; cmp eax,[rsp+104]; jl near .end; .done: mov eax,[rsp+100]; mov rcx,[rbp+128]; mov [rcx],eax"
-    assemble state,".end: mov rcx,[rbp+128]; cmp [rcx],err; jne .close; mov rcx,[rbp+112]; cmp rcx,2; jb .close; mov [rcx],0; .close: mov rcx,[rsp+88]; call closeWeb; mov rcx,[rsp+80]; call closeWeb; mov rcx,[rsp+72]; call closeWeb"
-    assemble state,"mov rcx,[rsp+168]; test rcx,rcx; je .left; call freeMemory; .left: lea rsp,[rbp-32]; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret"
+    map assemble state,~ (".last: cmp r12d,13; jne .whole; mov eax,13; call addChar; .whole: cmp [rsp+64],0; je .done; mov rcx,[rsp+88]; mov edx,536870917; xor r8d,r8d; lea r9,[rsp+104]; lea rax,[rsp+68]; mov [rax],4; mov [rsp+32],rax; mov qword [rsp+40],0; call [WinHttpQueryHeaders]; test eax,eax; je .done; mov eax,[rsp+64]; cmp eax,[rsp+104]; jl near .end; .done: mov eax,[rsp+100]; mov rcx,[rbp+128]; mov [rcx],eax",".end: mov rcx,[rbp+128]; cmp [rcx],err; jne .close; mov rcx,[rbp+112]; cmp rcx,2; jb .close; mov [rcx],0; .close: mov rcx,[rsp+88]; call closeWeb; mov rcx,[rsp+80]; call closeWeb; mov rcx,[rsp+72]; call closeWeb","mov rcx,[rsp+168]; test rcx,rcx; je .left; call freeMemory; .left: lea rsp,[rbp-32]; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret")
   routine state,"wideText",yes
   -- copies the text at rcx to rdi, with 2 bytes for each char and a 0 at the end. rax is where it starts
   assemble:yes state,"mov rax,rdi; cmp rcx,2; jb .done; mov edx,[rcx]; .next: dec edx; js .done; mov r8d,[rcx+4]; add rcx,4; cmp r8d,err; jge .next; movzx r8d,r8b; movzx r8d,byte [asciiOf+r8]; cmp r8d,10; jne .plain; mov [rdi],13; add rdi,2; .plain: mov [rdi],r8d; add rdi,2; jmp .next; .done: mov [rdi],0; add rdi,2; ret"
@@ -7710,49 +7618,34 @@ addDialogRoutines state::compiler:  --| the print window and the save window
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,272; and rsp,-16; mov rbx,[rbp+32]; mov rsi,[rbp+40]; mov rcx,[rbp+16]; call fileName; test rax,rax; jne .named; mov byte [nameRoom],0; .named: cmp rbx,2; jb .first; mov [rbx],0"
     assemble state,".first: call dialogOwner; lea rdx,[rsp+64]; mov ecx,24; .clear: mov qword [rdx+rcx*8-8],0; dec ecx; jne .clear; mov [rdx],152; mov [rdx+8],rax; mov rax,filesWords; mov [rdx+24],rax; mov [rdx+44],1; mov rax,pickRoom; mov [rdx+48],rax; mov [rdx+56],1024; mov [rdx+96],526350"
     -- edi: 1 if the name has a folder, r12: what's after its last dot, for names that get typed without an ending
-    assemble state,"xor edi,edi; xor r12d,r12d; mov rcx,nameRoom; .look: movzx eax,byte [rcx]; inc rcx; test eax,eax; je .looked; cmp eax,46; jne .sign; mov r12,rcx; .sign: cmp eax,47; je .folder; cmp eax,92; jne .look; .folder: mov edi,1; xor r12d,r12d; jmp .look"
-    assemble state,".looked: test r12,r12; je .name; xor ecx,ecx; xor edx,edx; mov r8,r12; mov r9d,-1; lea rax,[rsp+216]; mov [rsp+32],rax; mov [rsp+40],16; call [MultiByteToWideChar]; cmp eax,1; jle .name; lea rax,[rsp+216]; mov [rsp+168],rax"
-    assemble state,".name: xor ecx,ecx; xor edx,edx; mov r8,nameRoom; mov r9d,-1; mov rax,pickRoom; mov [rsp+32],rax; mov [rsp+40],1024; call [MultiByteToWideChar]; test edi,edi; je .ask"
+    map assemble state,~ ("xor edi,edi; xor r12d,r12d; mov rcx,nameRoom; .look: movzx eax,byte [rcx]; inc rcx; test eax,eax; je .looked; cmp eax,46; jne .sign; mov r12,rcx; .sign: cmp eax,47; je .folder; cmp eax,92; jne .look; .folder: mov edi,1; xor r12d,r12d; jmp .look",".looked: test r12,r12; je .name; xor ecx,ecx; xor edx,edx; mov r8,r12; mov r9d,-1; lea rax,[rsp+216]; mov [rsp+32],rax; mov [rsp+40],16; call [MultiByteToWideChar]; cmp eax,1; jle .name; lea rax,[rsp+216]; mov [rsp+168],rax",".name: xor ecx,ecx; xor edx,edx; mov r8,nameRoom; mov r9d,-1; mov rax,pickRoom; mov [rsp+32],rax; mov [rsp+40],1024; call [MultiByteToWideChar]; test edi,edi; je .ask")
     -- the window wants the folder and the name apart
-    assemble state,"mov rcx,pickRoom; mov edx,1024; mov r8,folderRoom; lea r9,[rsp+248]; call [GetFullPathNameW]; lea ecx,[rax-1]; cmp ecx,1022; ja .ask; mov rax,folderRoom; mov [rsp+144],rax; mov rdx,pickRoom; mov byte [rdx],0; mov byte [rdx+1],0; mov rcx,[rsp+248]; test rcx,rcx; je .ask; mov r8,rcx"
-    assemble state,".copy: movzx eax,byte [rcx]; mov byte [rdx],al; movzx r9d,byte [rcx+1]; mov byte [rdx+1],r9b; add rcx,2; add rdx,2; or eax,r9d; jne .copy; mov byte [r8],0; mov byte [r8+1],0"
+    map assemble state,~ ("mov rcx,pickRoom; mov edx,1024; mov r8,folderRoom; lea r9,[rsp+248]; call [GetFullPathNameW]; lea ecx,[rax-1]; cmp ecx,1022; ja .ask; mov rax,folderRoom; mov [rsp+144],rax; mov rdx,pickRoom; mov byte [rdx],0; mov byte [rdx+1],0; mov rcx,[rsp+248]; test rcx,rcx; je .ask; mov r8,rcx",".copy: movzx eax,byte [rcx]; mov byte [rdx],al; movzx r9d,byte [rcx+1]; mov byte [rdx+1],r9b; add rcx,2; add rdx,2; or eax,r9d; jne .copy; mov byte [r8],0; mov byte [r8+1],0")
     -- 12290 is a name that no file can have. Then it opens without one
     assemble state,".ask: lea rcx,[rsp+64]; call [GetSaveFileNameW]; test eax,eax; jne .picked; call [CommDlgExtendedError]; cmp eax,12290; jne near .end; cmp byte [pickRoom],0; je near .end; mov byte [pickRoom],0; mov byte [pickRoom+1],0; jmp .ask"
     -- letters that writeFile can't use become ?, which no file has. A path that's cut off would be another file, so it has to fit
-    assemble state,".picked: cmp rbx,2; jb .end; xor ecx,ecx; mov edx,1024; mov r8,pickRoom; mov r9d,-1; mov rax,nameRoom; mov [rsp+32],rax; mov [rsp+40],1024; mov qword [rsp+48],0; mov qword [rsp+56],0; call [WideCharToMultiByte]; lea ecx,[rax-1]; cmp ecx,[rsi+16]; ja .end"
-    assemble state,"mov r8,nameRoom; .next: movzx eax,byte [r8]; test eax,eax; je .end; call addChar; inc r8; jmp .next; .end: lea rsp,[rbp-32]; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret"
+    map assemble state,~ (".picked: cmp rbx,2; jb .end; xor ecx,ecx; mov edx,1024; mov r8,pickRoom; mov r9d,-1; mov rax,nameRoom; mov [rsp+32],rax; mov [rsp+40],1024; mov qword [rsp+48],0; mov qword [rsp+56],0; call [WideCharToMultiByte]; lea ecx,[rax-1]; cmp ecx,[rsi+16]; ja .end","mov r8,nameRoom; .next: movzx eax,byte [r8]; test eax,eax; je .end; call addChar; inc r8; jmp .next; .end: lea rsp,[rbp-32]; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret")
   routine state,"printCommand",yes
   -- first copies the text to Windows chars, with spaces for tabs. rsi: what's left of it, rdi: its end
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; push r13; push r14; sub rsp,272; and rsp,-16; mov rax,[rbp+32]; mov [rax],0; mov rcx,[rbp+16]; cmp rcx,2; jb near .end; mov edx,[rcx]; test edx,edx; jle near .end; movsxd rbx,edx; add rbx,16"
-    assemble state,".tabs: dec edx; js .counted; mov eax,[rcx+rdx*4+4]; cmp eax,err; jge .tabs; movzx eax,al; cmp byte [asciiOf+rax],9; jne .tabs; add rbx,7; jmp .tabs; .counted: lea rcx,[rbx+rbx*2]; call getMemory; mov [rsp+120],rax; test rax,rax; je near .end"
-    assemble state,"mov rdi,rax; lea rsi,[rax+rbx]; mov rcx,[rbp+16]; mov edx,[rcx]; xor r8d,r8d; .next: dec edx; js .made; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .next; movzx eax,al; movzx eax,byte [asciiOf+rax]; cmp eax,13; je .next; cmp eax,9; je .tab; cmp eax,10; jne .sign; mov r8d,-1"
-    assemble state,".sign: mov byte [rdi],al; inc rdi; inc r8d; jmp .next; .tab: mov byte [rdi],32; inc rdi; inc r8d; mov eax,r8d; and eax,7; jne .tab; jmp .next; .made: mov r8,[rsp+120]; sub rdi,r8; je near .free; mov [rsp+32],rsi; mov [rsp+40],edi; mov ecx,65001; xor edx,edx; mov r9d,edi; call [MultiByteToWideChar]"
-    assemble state,"test eax,eax; jle near .free; lea rdi,[rsi+rax*2]; call openPrinter; test eax,eax; je near .free; mov rbx,[printBox+32]"
+    map assemble state,~ (".tabs: dec edx; js .counted; mov eax,[rcx+rdx*4+4]; cmp eax,err; jge .tabs; movzx eax,al; cmp byte [asciiOf+rax],9; jne .tabs; add rbx,7; jmp .tabs; .counted: lea rcx,[rbx+rbx*2]; call getMemory; mov [rsp+120],rax; test rax,rax; je near .end","mov rdi,rax; lea rsi,[rax+rbx]; mov rcx,[rbp+16]; mov edx,[rcx]; xor r8d,r8d; .next: dec edx; js .made; mov eax,[rcx+4]; add rcx,4; cmp eax,err; jge .next; movzx eax,al; movzx eax,byte [asciiOf+rax]; cmp eax,13; je .next; cmp eax,9; je .tab; cmp eax,10; jne .sign; mov r8d,-1",".sign: mov byte [rdi],al; inc rdi; inc r8d; jmp .next; .tab: mov byte [rdi],32; inc rdi; inc r8d; mov eax,r8d; and eax,7; jne .tab; jmp .next; .made: mov r8,[rsp+120]; sub rdi,r8; je near .free; mov [rsp+32],rsi; mov [rsp+40],edi; mov ecx,65001; xor edx,edx; mov r9d,edi; call [MultiByteToWideChar]","test eax,eax; jle near .free; lea rdi,[rsi+rax*2]; call openPrinter; test eax,eax; je near .free; mov rbx,[printBox+32]")
     -- a font where every letter is as wide, 10 points high
-    assemble state,"mov edx,90; call printerSize; imul eax,eax,10; xor edx,edx; mov ecx,72; div ecx; neg eax; mov ecx,eax; xor edx,edx; xor r8d,r8d; xor r9d,r9d; mov [rsp+32],400; mov [rsp+40],0; mov [rsp+48],0; mov [rsp+56],0; mov [rsp+64],1; mov [rsp+72],0; mov [rsp+80],0; mov [rsp+88],0; mov [rsp+96],49; mov rax,fontWord; mov [rsp+104],rax; call [CreateFontA]"
-    assemble state,"mov [rsp+128],rax; mov rcx,rbx; mov rdx,rax; call [SelectObject]; mov rcx,rbx; lea rdx,[rsp+160]; call [GetTextMetricsA]; mov ecx,1; mov eax,[rsp+160]; add eax,[rsp+176]; cmp eax,ecx; cmovl eax,ecx; mov [rsp+152],eax; mov eax,[rsp+180]; cmp eax,ecx; cmovl eax,ecx; mov [rsp+180],eax"
+    map assemble state,~ ("mov edx,90; call printerSize; imul eax,eax,10; xor edx,edx; mov ecx,72; div ecx; neg eax; mov ecx,eax; xor edx,edx; xor r8d,r8d; xor r9d,r9d; mov [rsp+32],400; mov [rsp+40],0; mov [rsp+48],0; mov [rsp+56],0; mov [rsp+64],1; mov [rsp+72],0; mov [rsp+80],0; mov [rsp+88],0; mov [rsp+96],49; mov rax,fontWord; mov [rsp+104],rax; call [CreateFontA]","mov [rsp+128],rax; mov rcx,rbx; mov rdx,rax; call [SelectObject]; mov rcx,rbx; lea rdx,[rsp+160]; call [GetTextMetricsA]; mov ecx,1; mov eax,[rsp+160]; add eax,[rsp+176]; cmp eax,ecx; cmovl eax,ecx; mov [rsp+152],eax; mov eax,[rsp+180]; cmp eax,ecx; cmovl eax,ecx; mov [rsp+180],eax")
     -- a tenth of the page stays empty on each side. The printer counts from where it can print, not from the edge
-    assemble state,"mov edx,110; call printerSize; mov ecx,[rsp+180]; call fitPage; mov [rsp+144],eax; mov r12d,edx; mov edx,112; call printerSize; sub r12d,eax; mov [rsp+136],r12d; mov edx,111; call printerSize; mov ecx,[rsp+152]; call fitPage; mov [rsp+148],eax; mov r12d,edx; mov edx,113; call printerSize; sub r12d,eax; mov [rsp+140],r12d"
-    assemble state,".page: mov rcx,rbx; call [StartPage]; test eax,eax; jle near .bad; mov [rsp+156],0"
+    map assemble state,~ ("mov edx,110; call printerSize; mov ecx,[rsp+180]; call fitPage; mov [rsp+144],eax; mov r12d,edx; mov edx,112; call printerSize; sub r12d,eax; mov [rsp+136],r12d; mov edx,111; call printerSize; mov ecx,[rsp+152]; call fitPage; mov [rsp+148],eax; mov r12d,edx; mov edx,113; call printerSize; sub r12d,eax; mov [rsp+140],r12d",".page: mov rcx,rbx; call [StartPage]; test eax,eax; jle near .bad; mov [rsp+156],0")
     -- a line ends at \n, or at its last space if it's too long. ecx: how many letters fit, r8d: the last space
-    assemble state,".line: xor ecx,ecx; xor r8d,r8d; .look: lea rdx,[rsi+rcx*2]; cmp rdx,rdi; jge .whole; mov eax,[rdx]; and eax,65535; cmp eax,10; je .cut; cmp ecx,[rsp+144]; je .full; cmp eax,32; jne .more; mov r8d,ecx; .more: inc ecx; jmp .look"
-    assemble state,".full: cmp eax,32; je .cut; test r8d,r8d; je .whole; mov ecx,r8d; .cut: lea r14,[rsi+rcx*2+2]; jmp .show; .whole: lea r14,[rsi+rcx*2]; .show: test ecx,ecx; je .shown; mov [rsp+32],ecx; mov rcx,rbx; mov edx,[rsp+136]; mov r8d,[rsp+156]; mov eax,[rsp+152]; imul r8d,eax; add r8d,[rsp+140]; mov r9,rsi; call [TextOutW]"
-    assemble state,".shown: mov rsi,r14; mov eax,[rsp+156]; inc eax; mov [rsp+156],eax; cmp rsi,rdi; jge .last; cmp eax,[rsp+148]; jl near .line; mov rcx,rbx; call [EndPage]; test eax,eax; jg near .page; .bad: xor edx,edx; jmp .close; .last: mov rcx,rbx; call [EndPage]; xor edx,edx; test eax,eax; jle .close; mov edx,1"
+    map assemble state,~ (".line: xor ecx,ecx; xor r8d,r8d; .look: lea rdx,[rsi+rcx*2]; cmp rdx,rdi; jge .whole; mov eax,[rdx]; and eax,65535; cmp eax,10; je .cut; cmp ecx,[rsp+144]; je .full; cmp eax,32; jne .more; mov r8d,ecx; .more: inc ecx; jmp .look",".full: cmp eax,32; je .cut; test r8d,r8d; je .whole; mov ecx,r8d; .cut: lea r14,[rsi+rcx*2+2]; jmp .show; .whole: lea r14,[rsi+rcx*2]; .show: test ecx,ecx; je .shown; mov [rsp+32],ecx; mov rcx,rbx; mov edx,[rsp+136]; mov r8d,[rsp+156]; mov eax,[rsp+152]; imul r8d,eax; add r8d,[rsp+140]; mov r9,rsi; call [TextOutW]",".shown: mov rsi,r14; mov eax,[rsp+156]; inc eax; mov [rsp+156],eax; cmp rsi,rdi; jge .last; cmp eax,[rsp+148]; jl near .line; mov rcx,rbx; call [EndPage]; test eax,eax; jg near .page; .bad: xor edx,edx; jmp .close; .last: mov rcx,rbx; call [EndPage]; xor edx,edx; test eax,eax; jle .close; mov edx,1")
     assemble state,".close: call closePrinter; mov rcx,[rbp+32]; mov [rcx],eax; mov rcx,[rsp+128]; call [DeleteObject]; .free: mov rcx,[rsp+120]; call freeMemory; .end: lea rsp,[rbp-48]; pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret"
   routine state,"pictureCommand",yes
   -- print with rows of colors. r12d: how high the picture is, r13d: its longest row, r14: how far the next row is
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; push r13; push r14; sub rsp,176; and rsp,-16; mov rax,[rbp+32]; mov [rax],0; mov rbx,[rbp+16]; cmp rbx,2; jb near .end; mov r12d,[rbx]; test r12d,r12d; jle near .end; mov rdx,[rbp+24]; mov rdx,[rdx+24]; mov r14,[rdx+8]"
     assemble state,"add rbx,4; xor r13d,r13d; mov rdx,rbx; mov ecx,r12d; .wide: mov eax,[rdx]; cmp eax,r13d; cmovg r13d,eax; add rdx,r14; dec ecx; jne .wide; test r13d,r13d; je near .end"
     -- each spot becomes esi by esi of them, because printers can save a small picture as a jpg and then its colors mix
-    assemble state,"mov ecx,r12d; cmp ecx,r13d; cmovl ecx,r13d; mov eax,2400; xor edx,edx; div ecx; mov ecx,1; cmp eax,ecx; cmovl eax,ecx; mov esi,eax; mov ecx,r12d; imul rcx,r13; imul rcx,rsi; imul rcx,rsi; shl rcx,2; call getMemory; mov [rsp+168],rax; test rax,rax; je near .end; mov rdi,rax; mov edx,r12d"
-    assemble state,".row: mov r8d,[rbx]; xor ecx,ecx; .pixel: mov eax,-1; cmp ecx,r8d; jge .color; mov eax,[rbx+rcx*4+4]; cmp eax,err; jl .color; mov eax,-1; .color: and eax,16777215; mov r9d,esi; .wider: mov [rdi],eax; add rdi,4; dec r9d; jne .wider; inc ecx; cmp ecx,r13d; jl .pixel; mov r10d,r13d; imul r10d,esi; mov r9d,esi; dec r9d; imul r9d,r10d; shl r10,2; mov r11,rdi; sub r11,r10"
-    assemble state,".higher: dec r9d; js .below; mov eax,[r11]; mov [rdi],eax; add r11,4; add rdi,4; jmp .higher; .below: add rbx,r14; dec edx; jne near .row; imul r12d,esi; imul r13d,esi"
+    map assemble state,~ ("mov ecx,r12d; cmp ecx,r13d; cmovl ecx,r13d; mov eax,2400; xor edx,edx; div ecx; mov ecx,1; cmp eax,ecx; cmovl eax,ecx; mov esi,eax; mov ecx,r12d; imul rcx,r13; imul rcx,rsi; imul rcx,rsi; shl rcx,2; call getMemory; mov [rsp+168],rax; test rax,rax; je near .end; mov rdi,rax; mov edx,r12d",".row: mov r8d,[rbx]; xor ecx,ecx; .pixel: mov eax,-1; cmp ecx,r8d; jge .color; mov eax,[rbx+rcx*4+4]; cmp eax,err; jl .color; mov eax,-1; .color: and eax,16777215; mov r9d,esi; .wider: mov [rdi],eax; add rdi,4; dec r9d; jne .wider; inc ecx; cmp ecx,r13d; jl .pixel; mov r10d,r13d; imul r10d,esi; mov r9d,esi; dec r9d; imul r9d,r10d; shl r10,2; mov r11,rdi; sub r11,r10",".higher: dec r9d; js .below; mov eax,[r11]; mov [rdi],eax; add r11,4; add rdi,4; jmp .higher; .below: add rbx,r14; dec edx; jne near .row; imul r12d,esi; imul r13d,esi")
     assemble state,"call openPrinter; test eax,eax; je near .free; mov rbx,[printBox+32]; mov rcx,rbx; call [StartPage]; xor edx,edx; test eax,eax; jle near .close; mov edx,8; call printerSize; mov [rsp+152],eax; mov edx,10; call printerSize; mov [rsp+156],eax; mov edx,88; call printerSize; mov [rsp+160],eax; mov edx,90; call printerSize; mov [rsp+164],eax"
     -- as wide as the page if it isn't too high then, or else as high as the page. An inch can have more dots one way than the other
-    assemble state,"mov esi,[rsp+152]; mov eax,esi; imul rax,r12; mov ecx,[rsp+164]; imul rax,rcx; mov ecx,[rsp+160]; imul rcx,r13; xor edx,edx; div rcx; mov edi,[rsp+156]; cmp rax,rdi; jg .high; mov edi,eax; jmp .sized; .high: mov eax,edi; imul rax,r13; mov ecx,[rsp+160]; imul rax,rcx; mov ecx,[rsp+164]; imul rcx,r12; xor edx,edx; div rcx; mov esi,eax"
-    assemble state,".sized: mov eax,1; test esi,esi; cmove esi,eax; test edi,edi; cmove edi,eax; mov rcx,rbx; mov edx,3; mov eax,4; cmp esi,r13d; cmovl edx,eax; call [SetStretchBltMode]; mov [rsp+112],40; mov [rsp+116],r13d; mov eax,r12d; neg eax; mov [rsp+120],eax; mov [rsp+124],2097153; mov qword [rsp+128],0; mov qword [rsp+136],0; mov qword [rsp+144],0"
-    assemble state,"mov rcx,rbx; mov edx,[rsp+152]; sub edx,esi; sar edx,1; mov r8d,[rsp+156]; sub r8d,edi; sar r8d,1; mov r9d,esi; mov [rsp+32],edi; mov [rsp+40],0; mov [rsp+48],0; mov [rsp+56],r13d; mov [rsp+64],r12d; mov rax,[rsp+168]; mov [rsp+72],rax; lea rax,[rsp+112]; mov [rsp+80],rax; mov [rsp+88],0; mov [rsp+96],13369376; call [StretchDIBits]"
-    assemble state,"xor edx,edx; test eax,eax; jle .close; mov rcx,rbx; call [EndPage]; xor edx,edx; test eax,eax; jle .close; mov edx,1; .close: call closePrinter; mov rcx,[rbp+32]; mov [rcx],eax; .free: mov rcx,[rsp+168]; call freeMemory; .end: lea rsp,[rbp-48]; pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret"
+    map assemble state,~ ("mov esi,[rsp+152]; mov eax,esi; imul rax,r12; mov ecx,[rsp+164]; imul rax,rcx; mov ecx,[rsp+160]; imul rcx,r13; xor edx,edx; div rcx; mov edi,[rsp+156]; cmp rax,rdi; jg .high; mov edi,eax; jmp .sized; .high: mov eax,edi; imul rax,r13; mov ecx,[rsp+160]; imul rax,rcx; mov ecx,[rsp+164]; imul rcx,r12; xor edx,edx; div rcx; mov esi,eax",".sized: mov eax,1; test esi,esi; cmove esi,eax; test edi,edi; cmove edi,eax; mov rcx,rbx; mov edx,3; mov eax,4; cmp esi,r13d; cmovl edx,eax; call [SetStretchBltMode]; mov [rsp+112],40; mov [rsp+116],r13d; mov eax,r12d; neg eax; mov [rsp+120],eax; mov [rsp+124],2097153; mov qword [rsp+128],0; mov qword [rsp+136],0; mov qword [rsp+144],0")
+    map assemble state,~ ("mov rcx,rbx; mov edx,[rsp+152]; sub edx,esi; sar edx,1; mov r8d,[rsp+156]; sub r8d,edi; sar r8d,1; mov r9d,esi; mov [rsp+32],edi; mov [rsp+40],0; mov [rsp+48],0; mov [rsp+56],r13d; mov [rsp+64],r12d; mov rax,[rsp+168]; mov [rsp+72],rax; lea rax,[rsp+112]; mov [rsp+80],rax; mov [rsp+88],0; mov [rsp+96],13369376; call [StretchDIBits]","xor edx,edx; test eax,eax; jle .close; mov rcx,rbx; call [EndPage]; xor edx,edx; test eax,eax; jle .close; mov edx,1; .close: call closePrinter; mov rcx,[rbp+32]; mov [rcx],eax; .free: mov rcx,[rsp+168]; call freeMemory; .end: lea rsp,[rbp-48]; pop r14; pop r13; pop r12; pop rdi; pop rsi; pop rbx; pop rbp; ret")
   routine state,"openPrinter",yes
   -- shows the print window and starts printing. eax is 0 if that didn't happen. The big number says that there's no
   -- choice of pages
@@ -7777,12 +7670,9 @@ addCommandRoutines state::compiler:  --| the other commands
   -- Decode into 32 bit ARGB. Check both capacities before writing any pixels.
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; sub rsp,208; and rsp,-16; mov rax,[rbp+48]; mov [rax],0; mov rbx,[rbp+32]; cmp rbx,2; jb near .end; mov [rbx],0; mov rcx,[rbp+16]; call fileName; test rax,rax; je near .end; mov rcx,[rbp+16]; cmp r8d,[rcx]; jne near .end; mov rdi,imageName; call wideText"
     -- GdiplusStartupInput at 64, token at 88, image at 96, Rect at 112 and BitmapData at 128.
-    assemble state,"lea rcx,[rsp+88]; lea rdx,[rsp+64]; mov qword [rdx],1; mov qword [rdx+8],0; mov qword [rdx+16],0; xor r8d,r8d; call [GdiplusStartup]; test eax,eax; jne near .end; mov rcx,imageName; lea rdx,[rsp+96]; call [GdipCreateBitmapFromFile]; test eax,eax; jne near .stop"
-    assemble state,"mov rcx,[rsp+96]; lea rdx,[rsp+120]; call [GdipGetImageWidth]; test eax,eax; jne near .free; mov rcx,[rsp+96]; lea rdx,[rsp+124]; call [GdipGetImageHeight]; test eax,eax; jne near .free; mov rax,[rbp+40]; mov esi,[rsp+124]; cmp esi,[rax+16]; ja near .free; mov rax,[rax+24]; mov edi,[rsp+120]; cmp edi,[rax+16]; ja near .free; test esi,esi; jle near .free; test edi,edi; jle near .free"
-    assemble state,"mov rcx,[rsp+96]; lea rdx,[rsp+112]; mov qword [rdx],0; mov r8d,1; mov r9d,2498570; lea rax,[rsp+128]; mov [rsp+32],rax; call [GdipBitmapLockBits]; test eax,eax; jne near .free"
+    map assemble state,~ ("lea rcx,[rsp+88]; lea rdx,[rsp+64]; mov qword [rdx],1; mov qword [rdx+8],0; mov qword [rdx+16],0; xor r8d,r8d; call [GdiplusStartup]; test eax,eax; jne near .end; mov rcx,imageName; lea rdx,[rsp+96]; call [GdipCreateBitmapFromFile]; test eax,eax; jne near .stop","mov rcx,[rsp+96]; lea rdx,[rsp+120]; call [GdipGetImageWidth]; test eax,eax; jne near .free; mov rcx,[rsp+96]; lea rdx,[rsp+124]; call [GdipGetImageHeight]; test eax,eax; jne near .free; mov rax,[rbp+40]; mov esi,[rsp+124]; cmp esi,[rax+16]; ja near .free; mov rax,[rax+24]; mov edi,[rsp+120]; cmp edi,[rax+16]; ja near .free; test esi,esi; jle near .free; test edi,edi; jle near .free","mov rcx,[rsp+96]; lea rdx,[rsp+112]; mov qword [rdx],0; mov r8d,1; mov r9d,2498570; lea rax,[rsp+128]; mov [rsp+32],rax; call [GdipBitmapLockBits]; test eax,eax; jne near .free")
     -- Scan0 is the first row. The signed stride also handles bottom-up images.
-    assemble state,"mov rax,[rbp+40]; mov rax,[rax+24]; mov r10d,[rax+8]; movsxd r11,[rsp+136]; mov rdx,[rsp+144]; mov [rbx],esi; add rbx,4; .row: mov [rbx],edi; xor ecx,ecx; .pixel: mov eax,[rdx+rcx*4]; cmp eax,16777216; jb .transparent; and eax,16777215; jmp .store; .transparent: mov eax,null; .store: mov [rbx+rcx*4+4],eax; inc ecx; cmp ecx,edi; jl .pixel; add rdx,r11; add rbx,r10; dec esi; jne .row"
-    assemble state,"mov rcx,[rsp+96]; lea rdx,[rsp+128]; call [GdipBitmapUnlockBits]; mov rax,[rbp+48]; mov [rax],1; .free: mov rcx,[rsp+96]; call [GdipDisposeImage]; .stop: mov rcx,[rsp+88]; call [GdiplusShutdown]; .end: lea rsp,[rbp-24]; pop rdi; pop rsi; pop rbx; leave; ret"
+    map assemble state,~ ("mov rax,[rbp+40]; mov rax,[rax+24]; mov r10d,[rax+8]; movsxd r11,[rsp+136]; mov rdx,[rsp+144]; mov [rbx],esi; add rbx,4; .row: mov [rbx],edi; xor ecx,ecx; .pixel: mov eax,[rdx+rcx*4]; cmp eax,16777216; jb .transparent; and eax,16777215; jmp .store; .transparent: mov eax,null; .store: mov [rbx+rcx*4+4],eax; inc ecx; cmp ecx,edi; jl .pixel; add rdx,r11; add rbx,r10; dec esi; jne .row","mov rcx,[rsp+96]; lea rdx,[rsp+128]; call [GdipBitmapUnlockBits]; mov rax,[rbp+48]; mov [rax],1; .free: mov rcx,[rsp+96]; call [GdipDisposeImage]; .stop: mov rcx,[rsp+88]; call [GdiplusShutdown]; .end: lea rsp,[rbp-24]; pop rdi; pop rsi; pop rbx; leave; ret")
   routine state,"toIntCommand",yes
   -- cvttss2si gives a number below every int if it doesn't fit, and only then is taking 1 off it too much
   assemble:yes state,"mov rcx,[rsp+8]; mov rdx,[rsp+24]; mov r8d,[rcx]; cvttss2si eax,[rcx]; cmp eax,1; jo .odd; .end: mov [rdx],eax; ret; .odd: mov eax,null; cmp r8d,null; je .end; mov eax,err; jmp .end"
@@ -7790,9 +7680,7 @@ addCommandRoutines state::compiler:  --| the other commands
   assemble:yes state,"mov rcx,[rsp+8]; mov rdx,[rsp+24]; mov eax,[rcx]; cmp eax,err; jge .end; cvtsi2ss xmm0,eax; movd eax,xmm0; .end: mov [rdx],eax; ret"
   routine state,"jCommand",yes
   i yes assemble state,"mov r8,[rsp+8]; mov r9,[rsp+24]; mov r10,[rsp+40]; mov rcx,[seed]; test rcx,rcx; jne .ready; rdtsc; shl rdx,32; lea rcx,[rax+rdx+1]; imul rcx,rcx,1540483477"
-    assemble state,".ready: mov r11d,[r8]; mov r9d,[r9]; mov eax,err; cmp r11d,err; jge .end; cmp r9d,err; jge .end; cmp r9d,r11d; jl .end"
-    assemble state,"mov rax,rcx; shl rax,13; xor rcx,rax; mov rax,rcx; shr rax,7; xor rcx,rax; mov rax,rcx; shl rax,17; xor rcx,rax; mov qword [seed],rcx; movsxd r11,r11d; movsxd r9,r9d; sub r9,r11; inc r9; mov rax,rcx; shr rax,11; xor edx,edx; div r9; lea eax,[rdx+r11]"
-    assemble state,".end: mov [r10],eax; ret"
+    map assemble state,~ (".ready: mov r11d,[r8]; mov r9d,[r9]; mov eax,err; cmp r11d,err; jge .end; cmp r9d,err; jge .end; cmp r9d,r11d; jl .end","mov rax,rcx; shl rax,13; xor rcx,rax; mov rax,rcx; shr rax,7; xor rcx,rax; mov rax,rcx; shl rax,17; xor rcx,rax; mov qword [seed],rcx; movsxd r11,r11d; movsxd r9,r9d; sub r9,r11; inc r9; mov rax,rcx; shr rax,11; xor edx,edx; div r9; lea eax,[rdx+r11]",".end: mov [r10],eax; ret")
   routine state,"cCommand",yes
   i yes assemble state,"mov rcx,[rsp+8]; mov eax,[rcx]; call mix; mov r8d,eax; mov rcx,[rsp+24]; mov eax,[rcx]; call mix; shl r8d,8; or r8d,eax; mov rcx,[rsp+40]; mov eax,[rcx]; call mix; shl r8d,8; or eax,r8d"
     assemble state,"mov rcx,[rsp+8]; cmp [rcx],err; jge .bad; mov rcx,[rsp+24]; cmp [rcx],err; jge .bad; mov rcx,[rsp+40]; cmp [rcx],err; jl .end; .bad: mov eax,err; .end: mov rcx,[rsp+56]; mov [rcx],eax; ret"
@@ -7809,24 +7697,16 @@ addCommandRoutines state::compiler:  --| the other commands
     assemble state,".last: call [Sleep]; .end: mov rsi,[rbp-16]; mov rbx,[rbp-8]; leave; ret"
   routine state,"kCommand",yes
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,48; and rsp,-16; call flush; mov rax,[pump]; test rax,rax; je .terminal; call rax; mov ecx,[keyCount]; test ecx,ecx; je .terminal; mov eax,[keys]; dec ecx; mov [keyCount],ecx; xor edx,edx"
-    assemble state,".move: cmp edx,ecx; jge .end; mov r8d,[keys+rdx*4+4]; mov [keys+rdx*4],r8d; inc edx; jmp .move"
-    assemble state,".terminal: call [_kbhit]; mov ecx,eax; mov eax,err; test ecx,ecx; je .end; call [_getch]; cmp eax,255; ja .bad; movzx eax,byte [charOf+rax]; jmp .end; .bad: mov eax,err; .end: mov rcx,[rbp+16]; mov [rcx],eax; leave; ret"
+    map assemble state,~ (".move: cmp edx,ecx; jge .end; mov r8d,[keys+rdx*4+4]; mov [keys+rdx*4],r8d; inc edx; jmp .move",".terminal: call [_kbhit]; mov ecx,eax; mov eax,err; test ecx,ecx; je .end; call [_getch]; cmp eax,255; ja .bad; movzx eax,byte [charOf+rax]; jmp .end; .bad: mov eax,err; .end: mov rcx,[rbp+16]; mov [rcx],eax; leave; ret")
 --| the window. Its numbers are explained at docs.microsoft.com, under the name of each thing that's called
 addWindowRoutines state::compiler:
   s yes#bool
   routine state,"gCommand",yes
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; sub rsp,296; and rsp,-16; mov rax,[rbp+32]; mov ebx,[rax]; mov rax,[rbp+48]; mov esi,[rax]; mov rcx,[win]; test rcx,rcx; je .none; call [DestroyWindow]; mov qword [win],0"
-    assemble state,".none: lea eax,[rbx-1]; cmp eax,9999; ja .size; lea eax,[rsi-1]; cmp eax,9999; jbe .good; .size: mov rcx,sizeWords; call printError; jmp near .end"
-    assemble state,".good: cmp [winReady],0; jne .ready; mov [winReady],1; call windowKind; .ready: mov rcx,[winPixels]; test rcx,rcx; je .fresh; call freeMemory; .fresh: mov ecx,ebx; imul ecx,esi; mov edi,ecx; shl rcx,2; call getMemory; mov qword [winPixels],rax; test rax,rax; jne .room; call outOfMemory; jmp near .end"
-    assemble state,".room: mov ecx,edi; mov rdi,rax; xor eax,eax; fillints; mov [winWide],ebx; mov [winHigh],esi; mov ecx,48; xor edx,edx; lea r8,[rsp+112]; xor r9d,r9d; call [SystemParametersInfoA]"
+    map assemble state,~ (".none: lea eax,[rbx-1]; cmp eax,9999; ja .size; lea eax,[rsi-1]; cmp eax,9999; jbe .good; .size: mov rcx,sizeWords; call printError; jmp near .end",".good: cmp [winReady],0; jne .ready; mov [winReady],1; call windowKind; .ready: mov rcx,[winPixels]; test rcx,rcx; je .fresh; call freeMemory; .fresh: mov ecx,ebx; imul ecx,esi; mov edi,ecx; shl rcx,2; call getMemory; mov qword [winPixels],rax; test rax,rax; jne .room; call outOfMemory; jmp near .end",".room: mov ecx,edi; mov rdi,rax; xor eax,eax; fillints; mov [winWide],ebx; mov [winHigh],esi; mov ecx,48; xor edx,edx; lea r8,[rsp+112]; xor r9d,r9d; call [SystemParametersInfoA]")
     -- as big as fits in 4/5 of the screen, and a whole number of times bigger if it can be
-    assemble state,"mov eax,[rsp+120]; sub eax,[rsp+112]; shl eax,2; cvtsi2sd xmm0,eax; lea ecx,[rbx+rbx*4]; cvtsi2sd xmm1,ecx; divsd xmm0,xmm1; mov eax,[rsp+124]; sub eax,[rsp+116]; shl eax,2; cvtsi2sd xmm2,eax; lea ecx,[rsi+rsi*4]; cvtsi2sd xmm1,ecx; divsd xmm2,xmm1"
-    assemble state,"ucomisd xmm0,xmm2; jbe .smaller; movaps xmm0,xmm2; .smaller: cvttsd2si eax,xmm0; test eax,eax; je .part; cvtsi2sd xmm0,eax; .part: cvtsi2sd xmm1,ebx; mulsd xmm1,xmm0; cvttsd2si eax,xmm1; mov [rsp+136],eax; cvtsi2sd xmm1,esi; mulsd xmm1,xmm0; cvttsd2si eax,xmm1; mov [rsp+140],eax"
-    assemble state,"mov qword [rsp+128],0; lea rcx,[rsp+128]; mov edx,13565952; xor r8d,r8d; call [AdjustWindowRect]; mov ebx,[rsp+136]; sub ebx,[rsp+128]; mov esi,[rsp+140]; sub esi,[rsp+132]"
-    assemble state,"mov rcx,[rbp+16]; call fileName; test rax,rax; jne .named; mov rax,noWord; .named: mov r8,rax; xor ecx,ecx; mov rdx,className; mov r9d,13565952; mov eax,[rsp+120]; add eax,[rsp+112]; sub eax,ebx; sar eax,1; mov [rsp+32],eax; mov eax,[rsp+124]; add eax,[rsp+116]; sub eax,esi; sar eax,1; mov [rsp+40],eax"
-    assemble state,"mov [rsp+48],ebx; mov [rsp+56],esi; mov qword [rsp+64],0; mov qword [rsp+72],0; mov rax,[program]; mov qword [rsp+80],rax; mov qword [rsp+88],0; call [CreateWindowExA]; mov qword [win],rax; test rax,rax; jne .made; mov rcx,windowWords; call printError; jmp .end"
-    assemble state,".made: mov [winFree],0; mov [winHolds],0; call allUp; mov rcx,[win]; mov edx,5; call [ShowWindow]; mov rcx,[win]; call [SetForegroundWindow]; mov rax,winPump; mov qword [pump],rax; call winPump"
-    assemble state,".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; leave; ret"
+    map assemble state,~ ("mov eax,[rsp+120]; sub eax,[rsp+112]; shl eax,2; cvtsi2sd xmm0,eax; lea ecx,[rbx+rbx*4]; cvtsi2sd xmm1,ecx; divsd xmm0,xmm1; mov eax,[rsp+124]; sub eax,[rsp+116]; shl eax,2; cvtsi2sd xmm2,eax; lea ecx,[rsi+rsi*4]; cvtsi2sd xmm1,ecx; divsd xmm2,xmm1","ucomisd xmm0,xmm2; jbe .smaller; movaps xmm0,xmm2; .smaller: cvttsd2si eax,xmm0; test eax,eax; je .part; cvtsi2sd xmm0,eax; .part: cvtsi2sd xmm1,ebx; mulsd xmm1,xmm0; cvttsd2si eax,xmm1; mov [rsp+136],eax; cvtsi2sd xmm1,esi; mulsd xmm1,xmm0; cvttsd2si eax,xmm1; mov [rsp+140],eax","mov qword [rsp+128],0; lea rcx,[rsp+128]; mov edx,13565952; xor r8d,r8d; call [AdjustWindowRect]; mov ebx,[rsp+136]; sub ebx,[rsp+128]; mov esi,[rsp+140]; sub esi,[rsp+132]")
+    map assemble state,~ ("mov rcx,[rbp+16]; call fileName; test rax,rax; jne .named; mov rax,noWord; .named: mov r8,rax; xor ecx,ecx; mov rdx,className; mov r9d,13565952; mov eax,[rsp+120]; add eax,[rsp+112]; sub eax,ebx; sar eax,1; mov [rsp+32],eax; mov eax,[rsp+124]; add eax,[rsp+116]; sub eax,esi; sar eax,1; mov [rsp+40],eax","mov [rsp+48],ebx; mov [rsp+56],esi; mov qword [rsp+64],0; mov qword [rsp+72],0; mov rax,[program]; mov qword [rsp+80],rax; mov qword [rsp+88],0; call [CreateWindowExA]; mov qword [win],rax; test rax,rax; jne .made; mov rcx,windowWords; call printError; jmp .end",".made: mov [winFree],0; mov [winHolds],0; call allUp; mov rcx,[win]; mov edx,5; call [ShowWindow]; mov rcx,[win]; call [SetForegroundWindow]; mov rax,winPump; mov qword [pump],rax; call winPump",".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; leave; ret")
   routine state,"windowKind",yes
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,128; and rsp,-16; xor ecx,ecx; call [GetModuleHandleA]; mov qword [program],rax; mov qword [rsp+72],rax; mov qword [rsp+48],3; mov rax,winEvent; mov qword [rsp+56],rax; mov qword [rsp+64],0; mov qword [rsp+80],0; xor ecx,ecx; mov edx,32512; call [LoadCursorA]; mov qword [rsp+88],rax"
     assemble state,"mov qword [rsp+96],0; mov qword [rsp+104],0; mov rax,className; mov qword [rsp+112],rax; call [SetProcessDPIAware]; lea rcx,[rsp+48]; call [RegisterClassA]; mov ecx,1; call [timeBeginPeriod]; leave; ret"
@@ -7840,55 +7720,33 @@ addWindowRoutines state::compiler:
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; sub rsp,128; and rsp,-16; mov rbx,rcx; mov esi,edx; mov rdi,r8; mov r12,r9; cmp esi,16; jne .open; call finish"
     assemble state,".open: cmp esi,15; jne .key; mov rcx,rbx; lea rdx,[rsp+32]; call [BeginPaint]; mov rcx,rax; call winShow; mov rcx,rbx; lea rdx,[rsp+32]; call [EndPaint]; jmp near .none"
     -- in winDown, 1 is down, and 2 is pressed since the last look
-    assemble state,".key: cmp rdi,256; jae near .mouse; cmp esi,256; je near .down; cmp esi,260; je .down; cmp esi,257; je .up; cmp esi,261; je .up; cmp esi,258; jne near .mouse; mov eax,[keyCount]; cmp eax,64; jge .mouse; movzx ecx,byte [charOf+rdi]; mov [keys+rax*4],ecx; inc eax; mov [keyCount],eax; jmp .mouse"
-    assemble state,".up: and byte [winDown+rdi],2; jmp .mouse; .down: movzx eax,byte [winDown+rdi]; test eax,1; jne .mouse; mov byte [winDown+rdi],3"
-    assemble state,".mouse: cmp esi,513; jne .noPress; cmp [winFree],0; jne .take; mov byte [winDown+1],3; .take: mov [winFree],0; .noPress: cmp esi,514; jne .noLift; and byte [winDown+1],2"
-    assemble state,".noLift: cmp esi,8; jne .stays; call allUp; jmp .lets; .stays: cmp esi,256; jne .holds; cmp edi,27; jne .notEscape; .lets: mov [winFree],1; mov [winHolds],0; jmp .holds; .notEscape: cmp edi,122; jne .holds; call winFull"
+    map assemble state,~ (".key: cmp rdi,256; jae near .mouse; cmp esi,256; je near .down; cmp esi,260; je .down; cmp esi,257; je .up; cmp esi,261; je .up; cmp esi,258; jne near .mouse; mov eax,[keyCount]; cmp eax,64; jge .mouse; movzx ecx,byte [charOf+rdi]; mov [keys+rax*4],ecx; inc eax; mov [keyCount],eax; jmp .mouse",".up: and byte [winDown+rdi],2; jmp .mouse; .down: movzx eax,byte [winDown+rdi]; test eax,1; jne .mouse; mov byte [winDown+rdi],3",".mouse: cmp esi,513; jne .noPress; cmp [winFree],0; jne .take; mov byte [winDown+1],3; .take: mov [winFree],0; .noPress: cmp esi,514; jne .noLift; and byte [winDown+1],2",".noLift: cmp esi,8; jne .stays; call allUp; jmp .lets; .stays: cmp esi,256; jne .holds; cmp edi,27; jne .notEscape; .lets: mov [winFree],1; mov [winHolds],0; jmp .holds; .notEscape: cmp edi,122; jne .holds; call winFull")
     -- hide the mouse while the window holds it, and don't let alt stop the program to open a menu
-    assemble state,".holds: cmp esi,32; jne .menu; cmp [winHolds],0; je .menu; mov eax,r12d; and eax,65535; cmp eax,1; jne .menu; xor ecx,ecx; call [SetCursor]; mov eax,1; jmp .end; .menu: cmp esi,274; jne .rest; mov eax,edi; and eax,65520; cmp eax,61696; je .none"
-    assemble state,".rest: mov rcx,rbx; mov edx,esi; mov r8,rdi; mov r9,r12; call [DefWindowProcA]; jmp .end; .none: xor eax,eax; .end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; mov r12,[rbp-32]; leave; ret"
+    map assemble state,~ (".holds: cmp esi,32; jne .menu; cmp [winHolds],0; je .menu; mov eax,r12d; and eax,65535; cmp eax,1; jne .menu; xor ecx,ecx; call [SetCursor]; mov eax,1; jmp .end; .menu: cmp esi,274; jne .rest; mov eax,edi; and eax,65520; cmp eax,61696; je .none",".rest: mov rcx,rbx; mov edx,esi; mov r8,rdi; mov r9,r12; call [DefWindowProcA]; jmp .end; .none: xor eax,eax; .end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; mov r12,[rbp-32]; leave; ret")
   routine state,"winShow",yes
   -- shows the picture as big as it can be without changing its shape, with black around it. rcx: where to
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; push r12; push r13; sub rsp,200; and rsp,-16; mov rbx,rcx; mov rcx,[win]; lea rdx,[rsp+112]; call [GetClientRect]; cmp [rsp+120],1; jl near .end; cmp [rsp+124],1; jl near .end"
-    assemble state,"mov esi,[rsp+120]; mov eax,esi; mov ecx,[winHigh]; imul rax,rcx; mov ecx,[winWide]; xor edx,edx; div rcx; mov edi,eax; cmp edi,[rsp+124]; jle .fits; mov edi,[rsp+124]; mov eax,edi; mov ecx,[winWide]; imul rax,rcx; mov ecx,[winHigh]; xor edx,edx; div rcx; mov esi,eax"
-    assemble state,".fits: mov eax,1; test esi,esi; cmove esi,eax; test edi,edi; cmove edi,eax; mov r12d,[rsp+120]; sub r12d,esi; sar r12d,1; mov r13d,[rsp+124]; sub r13d,edi; sar r13d,1"
-    assemble state,"mov rcx,rbx; mov edx,3; mov eax,4; cmp esi,[winWide]; cmovl edx,eax; call [SetStretchBltMode]; mov [rsp+128],40; mov eax,[winWide]; mov [rsp+132],eax; mov eax,[winHigh]; neg eax; mov [rsp+136],eax; mov [rsp+140],2097153"
-    assemble state,"xor eax,eax; mov qword [rsp+144],rax; mov qword [rsp+152],rax; mov qword [rsp+160],rax; mov qword [rsp+168],rax; mov [rsp+32],edi"
-    assemble state,"mov rcx,rbx; mov edx,r12d; mov r8d,r13d; mov r9d,esi; mov [rsp+40],0; mov [rsp+48],0; mov eax,[winWide]; mov [rsp+56],eax; mov eax,[winHigh]; mov [rsp+64],eax; mov rax,[winPixels]; mov qword [rsp+72],rax; lea rax,[rsp+128]; mov qword [rsp+80],rax; mov [rsp+88],0; mov [rsp+96],13369376; call [StretchDIBits]"
-    assemble state,"mov [rsp+40],66; mov rcx,rbx; xor edx,edx; xor r8d,r8d; mov r9d,[rsp+120]; mov [rsp+32],r13d; call [PatBlt]; mov rcx,rbx; xor edx,edx; lea r8d,[r13+rdi]; mov r9d,[rsp+120]; mov eax,[rsp+124]; sub eax,r8d; mov [rsp+32],eax; mov [rsp+40],66; call [PatBlt]"
-    assemble state,"mov rcx,rbx; xor edx,edx; mov r8d,r13d; mov r9d,r12d; mov [rsp+32],edi; mov [rsp+40],66; call [PatBlt]; mov rcx,rbx; lea edx,[r12+rsi]; mov r8d,r13d; mov r9d,[rsp+120]; sub r9d,edx; mov [rsp+32],edi; mov [rsp+40],66; call [PatBlt]"
-    assemble state,".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; mov r12,[rbp-32]; mov r13,[rbp-40]; leave; ret"
+    map assemble state,~ ("mov esi,[rsp+120]; mov eax,esi; mov ecx,[winHigh]; imul rax,rcx; mov ecx,[winWide]; xor edx,edx; div rcx; mov edi,eax; cmp edi,[rsp+124]; jle .fits; mov edi,[rsp+124]; mov eax,edi; mov ecx,[winWide]; imul rax,rcx; mov ecx,[winHigh]; xor edx,edx; div rcx; mov esi,eax",".fits: mov eax,1; test esi,esi; cmove esi,eax; test edi,edi; cmove edi,eax; mov r12d,[rsp+120]; sub r12d,esi; sar r12d,1; mov r13d,[rsp+124]; sub r13d,edi; sar r13d,1","mov rcx,rbx; mov edx,3; mov eax,4; cmp esi,[winWide]; cmovl edx,eax; call [SetStretchBltMode]; mov [rsp+128],40; mov eax,[winWide]; mov [rsp+132],eax; mov eax,[winHigh]; neg eax; mov [rsp+136],eax; mov [rsp+140],2097153","xor eax,eax; mov qword [rsp+144],rax; mov qword [rsp+152],rax; mov qword [rsp+160],rax; mov qword [rsp+168],rax; mov [rsp+32],edi")
+    map assemble state,~ ("mov rcx,rbx; mov edx,r12d; mov r8d,r13d; mov r9d,esi; mov [rsp+40],0; mov [rsp+48],0; mov eax,[winWide]; mov [rsp+56],eax; mov eax,[winHigh]; mov [rsp+64],eax; mov rax,[winPixels]; mov qword [rsp+72],rax; lea rax,[rsp+128]; mov qword [rsp+80],rax; mov [rsp+88],0; mov [rsp+96],13369376; call [StretchDIBits]","mov [rsp+40],66; mov rcx,rbx; xor edx,edx; xor r8d,r8d; mov r9d,[rsp+120]; mov [rsp+32],r13d; call [PatBlt]; mov rcx,rbx; xor edx,edx; lea r8d,[r13+rdi]; mov r9d,[rsp+120]; mov eax,[rsp+124]; sub eax,r8d; mov [rsp+32],eax; mov [rsp+40],66; call [PatBlt]","mov rcx,rbx; xor edx,edx; mov r8d,r13d; mov r9d,r12d; mov [rsp+32],edi; mov [rsp+40],66; call [PatBlt]; mov rcx,rbx; lea edx,[r12+rsi]; mov r8d,r13d; mov r9d,[rsp+120]; sub r9d,edx; mov [rsp+32],edi; mov [rsp+40],66; call [PatBlt]",".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; mov r12,[rbp-32]; mov r13,[rbp-40]; leave; ret")
   routine state,"winFull",yes
   -- F11: the whole screen, or back
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; sub rsp,128; and rsp,-16; mov rcx,[win]; mov edx,-16; call [GetWindowLongA]; mov esi,eax; mov [winWas],44; test eax,12582912; je near .back"
-    assemble state,"mov rcx,[win]; mov rdx,winWas; call [GetWindowPlacement]; mov rcx,[win]; mov edx,2; call [MonitorFromWindow]; mov [rsp+64],40; mov rcx,rax; lea rdx,[rsp+64]; call [GetMonitorInfoA]; mov rcx,[win]; mov edx,-16; and esi,-13565953; mov r8d,esi; call [SetWindowLongA]"
-    assemble state,"mov rcx,[win]; xor edx,edx; mov r8d,[rsp+68]; mov r9d,[rsp+72]; mov eax,[rsp+76]; sub eax,r8d; mov [rsp+32],eax; mov eax,[rsp+80]; sub eax,r9d; mov [rsp+40],eax; mov [rsp+48],32; call [SetWindowPos]; jmp .end"
-    assemble state,".back: mov rcx,[win]; mov edx,-16; or esi,13565952; mov r8d,esi; call [SetWindowLongA]; mov rcx,[win]; mov rdx,winWas; call [SetWindowPlacement]; mov rcx,[win]; xor edx,edx; xor r8d,r8d; xor r9d,r9d; mov [rsp+32],0; mov [rsp+40],0; mov [rsp+48],39; call [SetWindowPos]"
-    assemble state,".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; leave; ret"
+    map assemble state,~ ("mov rcx,[win]; mov rdx,winWas; call [GetWindowPlacement]; mov rcx,[win]; mov edx,2; call [MonitorFromWindow]; mov [rsp+64],40; mov rcx,rax; lea rdx,[rsp+64]; call [GetMonitorInfoA]; mov rcx,[win]; mov edx,-16; and esi,-13565953; mov r8d,esi; call [SetWindowLongA]","mov rcx,[win]; xor edx,edx; mov r8d,[rsp+68]; mov r9d,[rsp+72]; mov eax,[rsp+76]; sub eax,r8d; mov [rsp+32],eax; mov eax,[rsp+80]; sub eax,r9d; mov [rsp+40],eax; mov [rsp+48],32; call [SetWindowPos]; jmp .end",".back: mov rcx,[win]; mov edx,-16; or esi,13565952; mov r8d,esi; call [SetWindowLongA]; mov rcx,[win]; mov rdx,winWas; call [SetWindowPlacement]; mov rcx,[win]; xor edx,edx; xor r8d,r8d; xor r9d,r9d; mov [rsp+32],0; mov [rsp+40],0; mov [rsp+48],39; call [SetWindowPos]",".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; leave; ret")
   routine state,"dCommand",yes
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; sub rsp,72; and rsp,-16; cmp qword [win],0; jne .open; cmp [saidDraw],0; jne near .end; mov [saidDraw],1; mov rcx,drawWords; call printError; jmp near .end"
-    assemble state,".open: mov rbx,[rbp+16]; mov rdx,[rbp+24]; mov rdx,[rdx+24]; mov r10d,[rdx+8]; xor esi,esi; cmp rbx,2; jb .empty; mov esi,[rbx]; .empty: add rbx,4; mov rdi,[winPixels]; mov r11d,[winHigh]"
-    assemble state,".row: xor r8d,r8d; dec esi; js .short; mov r8d,[rbx]; .short: xor ecx,ecx; .pixel: xor eax,eax; cmp ecx,r8d; jge .black; mov eax,[rbx+rcx*4+4]; cmp eax,err; jl .color; xor eax,eax; .color: and eax,16777215; .black: mov [rdi+rcx*4],eax; inc ecx; cmp ecx,[winWide]; jl .pixel"
-    assemble state,"lea rdi,[rdi+rcx*4]; add rbx,r10; dec r11d; jne .row; xor eax,eax; .key: and byte [winDown+rax],1; inc eax; cmp eax,256; jl .key; call winPump; mov rcx,[win]; call [GetDC]; mov rbx,rax; mov rcx,rax; call winShow; mov rcx,[win]; mov rdx,rbx; call [ReleaseDC]"
+    map assemble state,~ (".open: mov rbx,[rbp+16]; mov rdx,[rbp+24]; mov rdx,[rdx+24]; mov r10d,[rdx+8]; xor esi,esi; cmp rbx,2; jb .empty; mov esi,[rbx]; .empty: add rbx,4; mov rdi,[winPixels]; mov r11d,[winHigh]",".row: xor r8d,r8d; dec esi; js .short; mov r8d,[rbx]; .short: xor ecx,ecx; .pixel: xor eax,eax; cmp ecx,r8d; jge .black; mov eax,[rbx+rcx*4+4]; cmp eax,err; jl .color; xor eax,eax; .color: and eax,16777215; .black: mov [rdi+rcx*4],eax; inc ecx; cmp ecx,[winWide]; jl .pixel","lea rdi,[rdi+rcx*4]; add rbx,r10; dec r11d; jne .row; xor eax,eax; .key: and byte [winDown+rax],1; inc eax; cmp eax,256; jl .key; call winPump; mov rcx,[win]; call [GetDC]; mov rbx,rax; mov rcx,rax; call winShow; mov rcx,[win]; mov rdx,rbx; call [ReleaseDC]")
     -- at most 60 a second
-    assemble state,"lea rcx,[rsp+32]; call [QueryPerformanceFrequency]; lea rcx,[rsp+40]; call [QueryPerformanceCounter]; mov rax,[rsp+32]; xor edx,edx; mov ecx,60; div rcx; add rax,[nextTime]; cmp rax,[rsp+40]; jge .soon; mov rax,[rsp+40]; .soon: mov qword [nextTime],rax"
-    assemble state,".wait: mov rax,[nextTime]; sub rax,[rsp+40]; jle .end; imul rax,rax,1000; xor edx,edx; div qword [rsp+32]; xor ecx,ecx; cmp rax,2; jle .now; mov ecx,1; .now: call [Sleep]; lea rcx,[rsp+40]; call [QueryPerformanceCounter]; jmp .wait"
-    assemble state,".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; leave; ret"
+    map assemble state,~ ("lea rcx,[rsp+32]; call [QueryPerformanceFrequency]; lea rcx,[rsp+40]; call [QueryPerformanceCounter]; mov rax,[rsp+32]; xor edx,edx; mov ecx,60; div rcx; add rax,[nextTime]; cmp rax,[rsp+40]; jge .soon; mov rax,[rsp+40]; .soon: mov qword [nextTime],rax",".wait: mov rax,[nextTime]; sub rax,[rsp+40]; jle .end; imul rax,rax,1000; xor edx,edx; div qword [rsp+32]; xor ecx,ecx; cmp rax,2; jle .now; mov ecx,1; .now: call [Sleep]; lea rcx,[rsp+40]; call [QueryPerformanceCounter]; jmp .wait",".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; leave; ret")
   routine state,"needWindow",yes
   -- equal if there is no window. Only says it the first time
   assemble:yes state,"cmp qword [win],0; jne .end; cmp [saidNone],0; jne .no; mov [saidNone],1; mov rcx,noneWords; call printError; .no: cmp eax,eax; .end: ret"
   routine state,"hCommand",yes
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; sub rsp,48; and rsp,-16; xor ebx,ebx; call needWindow; je near .end; mov rcx,[rbp+16]; call fileName; test rax,rax; jne .named; mov byte [nameRoom],0; .named: mov eax,-1; movzx ecx,byte [nameRoom]; test ecx,ecx; je .look; cmp byte [nameRoom+1],0; jne .look; call [VkKeyScanA]; movzx eax,al"
-    assemble state,".look: mov esi,eax; mov rdx,keyNames; .next: cmp byte [rdx],0; je .looked; mov rcx,nameRoom; call sameWord; jne .other; movzx esi,byte [rdx+r8]; jmp .looked; .other: movzx eax,byte [rdx]; inc rdx; test eax,eax; jne .other; inc rdx; jmp .next"
-    assemble state,".looked: cmp esi,255; jae .unknown; call winPump; movzx ebx,byte [winDown+rsi]; and byte [winDown+rsi],1; test ebx,ebx; je .end; mov ebx,1; jmp .end"
-    assemble state,".unknown: cmp [saidKey],0; jne .end; mov [saidKey],1; mov rcx,keyWords; call printError; mov rcx,nameRoom; call printError; mov rcx,keyEndWords; call printError"
-    assemble state,".end: mov rax,[rbp+32]; mov [rax],ebx; mov rbx,[rbp-8]; mov rsi,[rbp-16]; leave; ret"
+    map assemble state,~ (".look: mov esi,eax; mov rdx,keyNames; .next: cmp byte [rdx],0; je .looked; mov rcx,nameRoom; call sameWord; jne .other; movzx esi,byte [rdx+r8]; jmp .looked; .other: movzx eax,byte [rdx]; inc rdx; test eax,eax; jne .other; inc rdx; jmp .next",".looked: cmp esi,255; jae .unknown; call winPump; movzx ebx,byte [winDown+rsi]; and byte [winDown+rsi],1; test ebx,ebx; je .end; mov ebx,1; jmp .end",".unknown: cmp [saidKey],0; jne .end; mov [saidKey],1; mov rcx,keyWords; call printError; mov rcx,nameRoom; call printError; mov rcx,keyEndWords; call printError",".end: mov rax,[rbp+32]; mov [rax],ebx; mov rbx,[rbp-8]; mov rsi,[rbp-16]; leave; ret")
   routine state,"mCommand",yes
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; push rdi; sub rsp,88; and rsp,-16; mov rbx,[rbp+16]; mov rsi,[rbp+32]; mov rdi,[rbp+48]; mov [rbx],0; mov [rsi],0; mov [rdi],0; call needWindow; je near .end; call winPump; cmp [winFree],0; jne .away; call [GetForegroundWindow]; cmp rax,[win]; je .here; .away: mov [winHolds],0; jmp near .end"
     -- see how far it got from the middle, then put it back there
-    assemble state,".here: movzx eax,byte [winDown+1]; and byte [winDown+1],1; test eax,eax; je .up; mov [rdi],1; .up: lea rcx,[rsp+32]; call [GetCursorPos]; mov rcx,[win]; lea rdx,[rsp+48]; call [GetClientRect]; mov eax,[rsp+56]; sar eax,1; mov [rsp+40],eax; mov eax,[rsp+60]; sar eax,1; mov [rsp+44],eax; mov rcx,[win]; lea rdx,[rsp+40]; call [ClientToScreen]"
-    assemble state,"cmp [winHolds],0; je .start; mov eax,[rsp+32]; sub eax,[winAt]; mov [rbx],eax; mov eax,[rsp+36]; sub eax,[winAt+4]; mov [rsi],eax; jmp .move; .start: xor ecx,ecx; call [SetCursor]; .move: mov ecx,[rsp+40]; mov edx,[rsp+44]; call [SetCursorPos]; mov rcx,winAt; call [GetCursorPos]; mov [winHolds],1"
-    assemble state,".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; leave; ret"
+    map assemble state,~ (".here: movzx eax,byte [winDown+1]; and byte [winDown+1],1; test eax,eax; je .up; mov [rdi],1; .up: lea rcx,[rsp+32]; call [GetCursorPos]; mov rcx,[win]; lea rdx,[rsp+48]; call [GetClientRect]; mov eax,[rsp+56]; sar eax,1; mov [rsp+40],eax; mov eax,[rsp+60]; sar eax,1; mov [rsp+44],eax; mov rcx,[win]; lea rdx,[rsp+40]; call [ClientToScreen]","cmp [winHolds],0; je .start; mov eax,[rsp+32]; sub eax,[winAt]; mov [rbx],eax; mov eax,[rsp+36]; sub eax,[winAt+4]; mov [rsi],eax; jmp .move; .start: xor ecx,ecx; call [SetCursor]; .move: mov ecx,[rsp+40]; mov edx,[rsp+44]; call [SetCursorPos]; mov rcx,winAt; call [GetCursorPos]; mov [winHolds],1",".end: mov rbx,[rbp-8]; mov rsi,[rbp-16]; mov rdi,[rbp-24]; leave; ret")
 -- calls that run at the same time.
 -- A task is one call: its Windows handle, where the subroutine starts, 1 if it's finished, how many bytes
 -- of arguments, the four registers, what comes back in eax and xmm0, where to note that it was too
@@ -7898,34 +7756,23 @@ addCoreRoutines state::compiler:
   routine state,"fork",yes
   -- gives the call to another core. r10: its task, r11: how many bytes of arguments
   i yes assemble state,"mov [r10+24],r11; mov [r10+32],ecx; mov [r10+36],edx; mov [r10+40],r8d; mov [r10+44],r9d; mov qword [r10+16],0; xor eax,eax"
-    assemble state,".next: cmp rax,r11; jge .send; mov rdx,[rsp+rax+8]; mov [r10+rax+64],rdx; add rax,8; jmp .next"
-    assemble state,".send: push rbp; mov rbp,rsp; sub rsp,48; and rsp,-16; mov [rbp-8],r10; cmp qword [pool],0; jne .ready; call startPool; .ready: xor r8d,r8d; cmp qword [pool],0; je .ask; mov r8,poolSettings"
-    assemble state,".ask: mov rcx,runElsewhere; mov rdx,[rbp-8]; call [CreateThreadpoolWork]; mov rcx,[rbp-8]; mov [rcx],rax; test rax,rax; je .end; mov rcx,rax; call [SubmitThreadpoolWork]; .end: leave; ret"
+    map assemble state,~ (".next: cmp rax,r11; jge .send; mov rdx,[rsp+rax+8]; mov [r10+rax+64],rdx; add rax,8; jmp .next",".send: push rbp; mov rbp,rsp; sub rsp,48; and rsp,-16; mov [rbp-8],r10; cmp qword [pool],0; jne .ready; call startPool; .ready: xor r8d,r8d; cmp qword [pool],0; je .ask; mov r8,poolSettings",".ask: mov rcx,runElsewhere; mov rdx,[rbp-8]; call [CreateThreadpoolWork]; mov rcx,[rbp-8]; mov [rcx],rax; test rax,rax; je .end; mov rcx,rax; call [SubmitThreadpoolWork]; .end: leave; ret")
   routine state,"join",yes
   -- waits for the task at rcx, or does it here if nothing else started it. Then it's like the call just came back
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,48; and rsp,-16; mov [rbp-8],rcx; mov rcx,[rcx]; test rcx,rcx; je .here; mov edx,1; call [WaitForThreadpoolWorkCallbacks]; mov rcx,[rbp-8]; mov rcx,[rcx]; call [CloseThreadpoolWork]"
-    assemble state,".here: mov rcx,[rbp-8]; cmp qword [rcx+16],0; jne .done; call runTask; .done: mov rcx,[rbp-8]; xor edx,edx"
-    assemble state,".next: cmp rdx,[rcx+24]; jge .end; mov rax,[rcx+rdx+64]; mov [rbp+rdx+16],rax; add rdx,8; jmp .next; .end: mov eax,[rcx+48]; movss xmm0,[rcx+52]; leave; ret"
+    map assemble state,~ (".here: mov rcx,[rbp-8]; cmp qword [rcx+16],0; jne .done; call runTask; .done: mov rcx,[rbp-8]; xor edx,edx",".next: cmp rdx,[rcx+24]; jge .end; mov rax,[rcx+rdx+64]; mov [rbp+rdx+16],rax; add rdx,8; jmp .next; .end: mov eax,[rcx+48]; movss xmm0,[rcx+52]; leave; ret")
   routine state,"runTask",yes
   -- the task at rcx
   i yes assemble state,"push rbp; mov rbp,rsp; push rbx; push rsi; sub rsp,48; mov rbx,rcx; lea rcx,[rbp-32]; call [QueryPerformanceCounter]; mov rsi,rsp; mov rax,[rbx+24]; sub rsp,rax; xor edx,edx"
-    assemble state,".give: cmp rdx,[rbx+24]; jge .run; mov rax,[rbx+rdx+64]; mov [rsp+rdx],rax; add rdx,8; jmp .give"
-    assemble state,".run: mov ecx,[rbx+32]; mov edx,[rbx+36]; mov r8d,[rbx+40]; mov r9d,[rbx+44]; call [rbx+8]; mov [rbx+48],eax; movss [rbx+52],xmm0; xor edx,edx"
-    assemble state,".take: cmp rdx,[rbx+24]; jge .time; mov rax,[rsp+rdx]; mov [rbx+rdx+64],rax; add rdx,8; jmp .take"
-    assemble state,".time: mov rsp,rsi; mov qword [rbx+16],1; mov rsi,[rbx+56]; test rsi,rsi; je .end; lea rcx,[rbp-24]; call [QueryPerformanceCounter]; mov rax,[rbp-24]; sub rax,[rbp-32]; cmp rax,[tooShort]; jge .end; mov [rsi],10000"
-    assemble state,".end: lea rsp,[rbp-16]; pop rsi; pop rbx; pop rbp; ret"
+    map assemble state,~ (".give: cmp rdx,[rbx+24]; jge .run; mov rax,[rbx+rdx+64]; mov [rsp+rdx],rax; add rdx,8; jmp .give",".run: mov ecx,[rbx+32]; mov edx,[rbx+36]; mov r8d,[rbx+40]; mov r9d,[rbx+44]; call [rbx+8]; mov [rbx+48],eax; movss [rbx+52],xmm0; xor edx,edx",".take: cmp rdx,[rbx+24]; jge .time; mov rax,[rsp+rdx]; mov [rbx+rdx+64],rax; add rdx,8; jmp .take",".time: mov rsp,rsi; mov qword [rbx+16],1; mov rsi,[rbx+56]; test rsi,rsi; je .end; lea rcx,[rbp-24]; call [QueryPerformanceCounter]; mov rax,[rbp-24]; sub rax,[rbp-32]; cmp rax,[tooShort]; jge .end; mov [rsi],10000",".end: lea rsp,[rbp-16]; pop rsi; pop rbx; pop rbp; ret")
   routine state,"runElsewhere",yes
   -- Windows calls this on another core, with the task in rdx. It gets memory of its own
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,256; and rsp,-16; mov [rbp-8],rdx; movups [rsp+64],xmm6; movups [rsp+80],xmm7; movups [rsp+96],xmm8; movups [rsp+112],xmm9; movups [rsp+128],xmm10"
-    assemble state,"movups [rsp+144],xmm11; movups [rsp+160],xmm12; movups [rsp+176],xmm13; movups [rsp+192],xmm14; movups [rsp+208],xmm15"
-    assemble state,"mov qword [rbp-32],0; mov qword [rbp-24],0; mov ecx,[memorySlot]; lea rdx,[rbp-32]; call [TlsSetValue]; mov rcx,[rbp-8]; call runTask"
-    assemble state,"mov rcx,[rbp-32]; test rcx,rcx; je .spare; call freeMemory; .spare: mov rcx,[rbp-24]; test rcx,rcx; je .end; call freeMemory"
-    assemble state,".end: movups xmm6,[rsp+64]; movups xmm7,[rsp+80]; movups xmm8,[rsp+96]; movups xmm9,[rsp+112]; movups xmm10,[rsp+128]; movups xmm11,[rsp+144]; movups xmm12,[rsp+160]; movups xmm13,[rsp+176]; movups xmm14,[rsp+192]; movups xmm15,[rsp+208]; leave; ret"
+    map assemble state,~ ("movups [rsp+144],xmm11; movups [rsp+160],xmm12; movups [rsp+176],xmm13; movups [rsp+192],xmm14; movups [rsp+208],xmm15","mov qword [rbp-32],0; mov qword [rbp-24],0; mov ecx,[memorySlot]; lea rdx,[rbp-32]; call [TlsSetValue]; mov rcx,[rbp-8]; call runTask","mov rcx,[rbp-32]; test rcx,rcx; je .spare; call freeMemory; .spare: mov rcx,[rbp-24]; test rcx,rcx; je .end; call freeMemory",".end: movups xmm6,[rsp+64]; movups xmm7,[rsp+80]; movups xmm8,[rsp+96]; movups xmm9,[rsp+112]; movups xmm10,[rsp+128]; movups xmm11,[rsp+144]; movups xmm12,[rsp+160]; movups xmm13,[rsp+176]; movups xmm14,[rsp+192]; movups xmm15,[rsp+208]; leave; ret")
   routine state,"startPool",yes
   -- as many threads as there are cores, with 1 MB for calls inside calls. Too short is less than 50 millionths of a second
   i yes assemble state,"push rbp; mov rbp,rsp; sub rsp,48; and rsp,-16; xor ecx,ecx; call [CreateThreadpool]; mov qword [pool],rax; mov rcx,tooShort; call [QueryPerformanceFrequency]; mov rax,[tooShort]; xor edx,edx; mov ecx,20000; div rcx; mov qword [tooShort],rax"
-    assemble state,"mov rcx,[pool]; test rcx,rcx; je .end; mov qword [rbp-16],1048576; mov qword [rbp-8],1048576; lea rdx,[rbp-16]; call [SetThreadpoolStackInformation]; mov ecx,65535; call [GetActiveProcessorCount]; mov edx,eax; mov rcx,[pool]; call [SetThreadpoolThreadMaximum]"
-    assemble state,"mov rcx,poolSettings; mov rax,[pool]; mov [rcx],3; mov [rcx+8],rax; mov [rcx+60],1; mov [rcx+64],72; .end: leave; ret"
+    map assemble state,~ ("mov rcx,[pool]; test rcx,rcx; je .end; mov qword [rbp-16],1048576; mov qword [rbp-8],1048576; lea rdx,[rbp-16]; call [SetThreadpoolStackInformation]; mov ecx,65535; call [GetActiveProcessorCount]; mov edx,eax; mov rcx,[pool]; call [SetThreadpoolThreadMaximum]","mov rcx,poolSettings; mov rax,[pool]; mov [rcx],3; mov [rcx+8],rax; mov [rcx+60],1; mov [rcx+64],72; .end: leave; ret")
 --| what the routines remember, the text they show and what they need from Windows
 addRemembered state::compiler:
   s yes#bool,agent="Haltron"#[char,10]
@@ -7935,13 +7782,10 @@ addRemembered state::compiler:
   space state,"poolSettings",72
   space state,"printBox",120
   space state,"printJob",40
-  space state,"out",65536
-  space state,"in",65536
-  space state,"typed",65536
+  map space state,~,65536 ("out","in","typed")
   space state,"imageName",4096
   space state,"nameRoom",1024
-  space state,"pickRoom",2048
-  space state,"folderRoom",2048
+  map space state,~,2048 ("pickRoom","folderRoom")
   space state,"serverOn,serverMode",4
   space state,"serverSession,urlGroup,serverQueue,requestId,callerToken",8
   space state,"serverOver",32
@@ -8010,28 +7854,21 @@ addRemembered state::compiler:
     addKey state,"backspace",8
     addKey state,"escape",27
     addBytes state,state.data,0,1
-  addFrom state,"kernel32.dll","GetProcessHeap,GetModuleHandleA,HeapAlloc,HeapFree,GetStdHandle,GetFileType,WriteFile,ReadFile,CreateFileA,CloseHandle,GetLastError,GetTempPathA,GetTempFileNameA,MoveFileExA,ExitProcess,Sleep,GetConsoleMode,SetConsoleMode,QueryPerformanceCounter,QueryPerformanceFrequency"
-  addFrom state,"kernel32.dll","CreateThreadpool,SetThreadpoolStackInformation,SetThreadpoolThreadMaximum,CreateThreadpoolWork,SubmitThreadpoolWork,WaitForThreadpoolWorkCallbacks,CloseThreadpoolWork,GetActiveProcessorCount,TlsAlloc,TlsGetValue,TlsSetValue,GetTickCount64,MultiByteToWideChar,WideCharToMultiByte,GetFullPathNameW,GlobalFree,GetConsoleWindow"
-  addFrom state,"kernel32.dll","GetOverlappedResultEx,CancelIoEx,GetOverlappedResult"
-  addFrom state,"kernel32.dll","LocalFree"
+  map addFrom state,"kernel32.dll",~ ("GetProcessHeap,GetModuleHandleA,HeapAlloc,HeapFree,GetStdHandle,GetFileType,WriteFile,ReadFile,CreateFileA,CloseHandle,GetLastError,GetTempPathA,GetTempFileNameA,MoveFileExA,ExitProcess,Sleep,GetConsoleMode,SetConsoleMode,QueryPerformanceCounter,QueryPerformanceFrequency","CreateThreadpool,SetThreadpoolStackInformation,SetThreadpoolThreadMaximum,CreateThreadpoolWork,SubmitThreadpoolWork,WaitForThreadpoolWorkCallbacks,CloseThreadpoolWork,GetActiveProcessorCount,TlsAlloc,TlsGetValue,TlsSetValue,GetTickCount64,MultiByteToWideChar,WideCharToMultiByte,GetFullPathNameW,GlobalFree,GetConsoleWindow","GetOverlappedResultEx,CancelIoEx,GetOverlappedResult","LocalFree")
   addFrom state,"gdiplus.dll","GdiplusStartup,GdipCreateBitmapFromFile,GdipGetImageWidth,GdipGetImageHeight,GdipBitmapLockBits,GdipBitmapUnlockBits,GdipDisposeImage,GdiplusShutdown"
-  addFrom state,"ucrtbase.dll","sin,cos,pow,fmod,strtod,__stdio_common_vsprintf,_configure_narrow_argv,__p___argc,__p___argv,_kbhit,_getch"
-  addFrom state,"user32.dll","DestroyWindow,SystemParametersInfoA,AdjustWindowRect,CreateWindowExA,ShowWindow,SetForegroundWindow,LoadCursorA,SetProcessDPIAware,RegisterClassA,PeekMessageA,TranslateMessage,DispatchMessageA,BeginPaint,EndPaint,SetCursor,DefWindowProcA,GetClientRect,GetWindowLongA,GetWindowPlacement"
-  addFrom state,"user32.dll","MonitorFromWindow,GetMonitorInfoA,SetWindowLongA,SetWindowPos,SetWindowPlacement,GetDC,ReleaseDC,VkKeyScanA,GetForegroundWindow,GetCursorPos,ClientToScreen,SetCursorPos"
+  addFrom state,"ucrtbase.dll","sin,cos,tan,asin,acos,atan,atan2,log,floor,ceil,round,pow,fmod,strtod,__stdio_common_vsprintf,_configure_narrow_argv,__p___argc,__p___argv,_kbhit,_getch"
+  map addFrom state,"user32.dll",~ ("DestroyWindow,SystemParametersInfoA,AdjustWindowRect,CreateWindowExA,ShowWindow,SetForegroundWindow,LoadCursorA,SetProcessDPIAware,RegisterClassA,PeekMessageA,TranslateMessage,DispatchMessageA,BeginPaint,EndPaint,SetCursor,DefWindowProcA,GetClientRect,GetWindowLongA,GetWindowPlacement","MonitorFromWindow,GetMonitorInfoA,SetWindowLongA,SetWindowPos,SetWindowPlacement,GetDC,ReleaseDC,VkKeyScanA,GetForegroundWindow,GetCursorPos,ClientToScreen,SetCursorPos")
   addFrom state,"gdi32.dll","SetStretchBltMode,StretchDIBits,PatBlt,StartDocA,StartPage,EndPage,EndDoc,AbortDoc,DeleteDC,GetDeviceCaps,CreateFontA,SelectObject,DeleteObject,GetTextMetricsA,TextOutW"
   addFrom state,"comdlg32.dll","PrintDlgA,GetSaveFileNameW,CommDlgExtendedError"
   addFrom state,"winmm.dll","timeBeginPeriod"
-  addFrom state,"secur32.dll","GetUserNameExA"
-  addFrom state,"secur32.dll","AcquireCredentialsHandleA,InitializeSecurityContextA,FreeContextBuffer,DeleteSecurityContext,FreeCredentialsHandle"
+  map addFrom state,"secur32.dll",~ ("GetUserNameExA","AcquireCredentialsHandleA,InitializeSecurityContextA,FreeContextBuffer,DeleteSecurityContext,FreeCredentialsHandle")
   addFrom state,"crypt32.dll","CryptBinaryToStringW"
-  addFrom state,"winhttp.dll","WinHttpSetCredentials,WinHttpQueryAuthSchemes"
-  addFrom state,"winhttp.dll","WinHttpOpen,WinHttpSetOption,WinHttpSetTimeouts,WinHttpConnect,WinHttpOpenRequest,WinHttpAddRequestHeaders,WinHttpSendRequest,WinHttpReceiveResponse,WinHttpQueryHeaders,WinHttpQueryDataAvailable,WinHttpReadData,WinHttpCloseHandle"
+  map addFrom state,"winhttp.dll",~ ("WinHttpSetCredentials,WinHttpQueryAuthSchemes","WinHttpOpen,WinHttpSetOption,WinHttpSetTimeouts,WinHttpConnect,WinHttpOpenRequest,WinHttpAddRequestHeaders,WinHttpSendRequest,WinHttpReceiveResponse,WinHttpQueryHeaders,WinHttpQueryDataAvailable,WinHttpReadData,WinHttpCloseHandle")
   addFrom state,"httpapi.dll","HttpInitialize,HttpCreateServerSession,HttpCreateUrlGroup,HttpCreateRequestQueue,HttpSetUrlGroupProperty,HttpAddUrlToUrlGroup,HttpReceiveHttpRequest,HttpSendHttpResponse,HttpCancelHttpRequest,HttpCloseUrlGroup,HttpCloseRequestQueue,HttpCloseServerSession,HttpTerminate"
   addFrom state,"advapi32.dll","LookupAccountNameA,ConvertStringSidToSidA,CheckTokenMembership"
 addKey state::compiler,name::[char],number::int:  --| adds the name of a key and its number to the data
   concat state.data,name
-  addBytes state,state.data,0,1
-  addBytes state,state.data,number,1
+  map addBytes state,state.data,~,1 (0,number)
 -- ---------- starting up ----------
 addWord state::compiler,word::[char]:  --| adds a word that's part of the language
   s state.reserved[state.reserved.len]=word
@@ -8041,89 +7878,89 @@ addCommand state::compiler,name::[char],types::[int],changes::[bool]:
 addLanguage state::compiler:  --| every word and command in the language
   -- Backticks at the start of a label give the example for the docs.
   s noTypes#[int,4],noChanges#[bool,4]
-  -- Words that start a line
-  addWord state,"map"  --| `map show ~ ("a","b")` Calls a command once per list or array item, replacing the tilde with the current item.
-  addWord state,"s"  --| `s x=5,y=x+1` Copies values. Group declarations by type, like `s x,y#int,ready#bool`. Use `s:x>3 y=1` for a conditional set.
+  -- Statements
+  addWord state,"map"  --| `map show ~ ("a","b")` Runs a command per item. `~` denotes the current element.
+  addWord state,"s"  --| `s x=5,y=x+1` Assigns by value. Group declarations by type with `s x,y#int,ready#bool`. Use `s:x>3 y=1` for conditional assignment.
   addWord state,"sXor"  --| `sXor a=b` Swaps `a` and `b`.
-  addWord state,"w"  --| `w a,b,'\n'` Writes each thing on the screen, with nothing between them and no new line at the end.
-  --| If. The code after the condition only runs when it's `true`, so not when it's `null` or `err`. For one command, put the condition after its name, like `w:x>3 "big"`.
+  addWord state,"w"  --| `w a,b,'\n'` Writes consecutive arguments without separators or an implicit newline.
+  --| Executes the branch only for `true`. Single commands also accept postfix conditions such as `w:x>3 "big"`.
   addWord state,"i"  --| `i x>3 w "big"`
-  --| Else. Goes right after an `i`. `e i x>1 w "some"` is an else if, and another `e i` or an `e` can come after it. More lines go under both with 2 more spaces than the `e`. After an `e`, an `i` always makes an else if, so an `e` with more lines has to start with something else.
+  --| Executes the fallback branch. Chain conditions with `e i`. Indent additional statements two spaces relative to `e`.
   addWord state,"e"  --| `e w "no"`
-  --| Goes through the used part of an array. Use foreach x in nums at pos: for the zero-based position in the original array, including on slices. Changing `x` changes the array. `foreach x in nums[2..5]:` only goes through spots 2, 3 and 4. It can also count plain numbers: `foreach y in 0..320:`. If the compiler can't know how many turns that takes, put the most at the end: `foreach y in 0..size 500:`. For an array called `dogs`, `foreach Dog:` is short for `foreach Dog in dogs:`. If you only need one field, you can say which one: inside `foreach Dog.age:` or `foreach dogs.age:`, use `Dog.age` or `dogs.age`.
+  --| Iterates over mutable array elements or a half-open range. `at pos` exposes the original index, including in slices. Supply an upper bound for dynamic ranges, e.g. `foreach y in 0..size 500:`. `foreach Dog:` abbreviates `foreach Dog in dogs:`. Use `foreach Dog.age:` to iterate over one field.
   addWord state,"foreach"  --| `foreach x in nums:`
-  addWord state,"foreachpair"  --| `foreachpair a,b in nums:` Goes through an array from both ends: first with last, second with second last, and so on.
-  --| Leaves the subroutine, so in `main` it ends the program. Always in capitals. Use `HALT` to leave unconditionally. To leave a loop early, put the loop in its own subroutine and use this there.
+  addWord state,"foreachpair"  --| `foreachpair a,b in nums:` Pairs elements from opposite ends of the array, moving inward.
+  --| Returns from the current subroutine or exits `main`. For early loop termination, isolate the loop in a subroutine.
   addWord state,"HALT"  --| `HALT:done`
-  --| Assert. Checks something in a `.test.halt` file. If it isn't `true`, the test fails and says the text. More can go after it, like in `w`: `a sum=5 "sum is ",sum`.
+  --| Fails a test unless the condition is `true`. Diagnostic arguments follow the same format as `w`.
   addWord state,"a"  --| `a sum=5 "it should be 5"`
   -- Types
-  addWord state,"int"  --| `s x=5#int` A whole number from -2147483645 to 2147483645. Math that goes further gives `err`.
-  addWord state,"float"  --| `s x=0.5#float` A number with a fraction, good for about 7 digits.
-  --| One character. It's really a number: `'0'` to `'9'` are 0 to 9, `'a'` to `'z'` are 10 to 35, and `'A'` to `'Z'` are 36 to 61. So `'a'+1` is 11, and `s x=11#char` is `'b'`. Text is an array of these: `s name="bob"#[char,20]`.
+  addWord state,"int"  --| `s x=5#int` Signed integer from −2147483645 to 2147483645. Overflow yields `err`.
+  addWord state,"float"  --| `s x=0.5#float` Single-precision floating point with approximately seven significant digits.
+  --| Character code. Digits map to 0–9, lowercase letters to 10–35 and uppercase letters to 36–61. Text uses an array of `char`.
   addWord state,"char"  --| `s x='a'#char`
-  addWord state,"bool"  --| `s x=true#bool` `true` or `false`. Saved as 1 or 0, but any number that isn't 0 is true too.
-  --| How an array of your own type is stored: each item in one piece, like xyz xyz xyz. Good if you mostly use whole items. An array of a type has to say if it's `together` or `split`.
+  addWord state,"bool"  --| `s x=true#bool` Boolean stored as 1 or 0. Nonzero numeric values evaluate as true.
+  --| Array of structures. Each element stores its fields contiguously.
   addWord state,"together"  --| `s dogs#[dog,100,together]`
-  --| Stores an array of your own type field by field, like xxx yyy zzz. Good for going through one field of many items. The type can't have an array in it, and an item has to be copied before you can pass it as a whole.
+  --| Structure of arrays. Stores each field contiguously across elements. Array fields are unsupported. Copy an element before passing it as a whole.
   addWord state,"split"  --| `s dogs#[dog,100,split]`
   -- Switch
-  --| Picks a value. This is `"one"` if `n` is 1, `"two"` if it's 2, and else `"many"`. Without an else it's `null`, and `concat` adds nothing. The first case that's right counts. It works anywhere a value goes, but not on a loop's line. It goes on to the end of the line, so put it in brackets if something comes after it: `w (x n 1,"one"|"many")," dogs"`. What it gives can be another switch: `w x n 1,"one"|x m 1,"two"|"many"`.
+  --| Selects the first matching case. Defaults to `null` if no fallback is specified. Switches may nest and extend to the end of the line. Parenthesize before subsequent expressions. Loop headers exclude switches.
   addWord state,"x"  --| `s size=x n 1,"one"|2,"two"|"many"#[char,9]`
   -- Values
-  addWord state,"null"  --| `s x=null` Nothing has been put here yet. Everything starts as `null`.
-  addWord state,"err"  --| `s:x=err x=0` Not valid, like `10/0`. Math with `null` or `err` gives `err`.
-  addWord state,"true"  --| `s x=true` What a condition has to be to run.
-  addWord state,"false"  --| `s x=false` The opposite of `true`.
+  addWord state,"null"  --| `s x=null` Default value of uninitialized storage.
+  addWord state,"err"  --| `s:x=err x=0` Invalid result, e.g. `10/0`. Arithmetic propagates `err` or `null` as `err`.
+  addWord state,"true"  --| `s x=true` Boolean true. Enables conditional execution.
+  addWord state,"false"  --| `s x=false` Boolean false. Skips conditional execution.
   -- Commands
-  addCommand state,"r",(4),(true)  --| `r line` Waits for a typed line and puts it in `line`.
-  --| Waits for a typed yes or no, and puts `true` or `false` in `again`. `y` and `n` work too. It asks until it gets one of those. If there's nothing left to read, it's `err`.
+  addCommand state,"r",(4),(true)  --| `r line` Reads one line from standard input.
+  --| Reads `yes`, `no`, `y` or `n` into a Boolean. Retries invalid input. End of input yields `err`.
   addCommand state,"y",(3),(true)  --| `y again`
-  --| Adds text or one char to the end of `name`. If it doesn't all fit, the rest is left out. A char that's `null` adds nothing.
+  --| Appends text or a character up to the destination capacity. Ignores `null` characters.
   addCommand state,"concat",(4,4),(true,false)  --| `concat name," smith"`
-  --| Replaces everything in `start` with a part of `name`: here spots 0, 1 and 2, like `name[0..3]` in a `foreach`. If it doesn't all fit, the rest is left out. Both can be the same array.
+  --| Copies a half-open range into the destination, truncating to capacity. Source and destination may coincide.
   addCommand state,"clobber",(4,0,0,4),(false,false,false,true)  --| `clobber name,0,3,start`
-  addCommand state,"startsWith",(4,4,3),(false,false,true)  --| `startsWith name,"bo",yes` `yes` is `true` if `name` starts with that text.
-  --| Looks for text in `name`, from spot 0 on, and puts where it starts in `place`. It's -1 if it isn't there.
+  addCommand state,"startsWith",(4,4,3),(false,false,true)  --| `startsWith name,"bo",yes` Tests whether the input begins with the specified prefix.
+  --| Returns the first match index at or after the start offset, or −1 if absent.
   addCommand state,"find",(4,4,0,0),(false,false,false,true)  --| `find name,"b",0,place`
-  addCommand state,"toInt",(1,0),(false,true)  --| `toInt 2.7,n` Turns a float into a normal whole number and puts it in `n`. The part after the dot is dropped, so this is 2.
-  addCommand state,"toFloat",(0,1),(false,true)  --| `toFloat n,x` Turns an int into the same number as a float and puts it in `x`, so 5 becomes 5.0.
-  addCommand state,"j",(0,0,0),(false,false,true)  --| `j 1,6,roll` Puts a random whole number from 1 to 6 in `roll`.
-  addCommand state,"readFile",(4,4,3),(false,true,true)  --| `readFile "a.txt",text,ok` Puts a whole file in `text`. `ok` is `false` if it can't be read. Windows line ends become `'\n'`.
-  addCommand state,"writeFile",(4,4,3),(false,false,true)  --| `writeFile "a.txt",text,ok` Puts all of `text` in a file, replacing what was there. `ok` is `false` if it can't be written.
-  --| Opens the Windows save window, where the person picks a place and a name for a file. The window starts with the first name, which can have a folder too, and `""` is for none. The whole path goes in `file`, for `writeFile`. Nothing is saved yet. If the person types a name without an ending, it gets the one from the first name, like `.txt`. Windows asks first if they pick a file that's already there. `file` is empty if they press Cancel, or if the path doesn't fit.
+  addCommand state,"toInt",(1,0),(false,true)  --| `toInt 2.7,n` Converts a float to an integer by truncating toward zero.
+  addCommand state,"toFloat",(0,1),(false,true)  --| `toFloat n,x` Converts an integer to single-precision floating point.
+  addCommand state,"j",(0,0,0),(false,false,true)  --| `j 1,6,roll` Generates a random integer between inclusive bounds.
+  addCommand state,"readFile",(4,4,3),(false,true,true)  --| `readFile "a.txt",text,ok` Reads text and normalizes CRLF to `'\n'`. Sets `ok` to `false` on failure.
+  addCommand state,"writeFile",(4,4,3),(false,false,true)  --| `writeFile "a.txt",text,ok` Replaces file contents with `text`. Sets `ok` to `false` on failure.
+  --| Opens Save As without writing a file. The optional initial path supplies a default extension. Prompts before overwrite. Cancellation or insufficient capacity returns an empty path.
   addCommand state,"selectPath",(4,4),(false,true)  --| `selectPath "notes.txt",file`
-  --| Opens the Windows print window and prints `page`. That's text, or a picture with rows of colors like the one for `d`. Text goes on to as many pages as it needs, and lines that are too long go on in the next line. A picture gets as big as fits on one page without changing its shape, and spots without a color stay white. `ok` is `false` if the person presses Cancel, if there's nothing on the page or if it didn't work.
+  --| Prints wrapped, paginated text or scales an image to one page while preserving aspect ratio. Transparent pixels print white. Cancellation, empty input or failure sets `ok` to `false`.
   addCommand state,"print",(4,3),(false,true)  --| `print page,ok`
   addCommand state,"windowsAccount",(4),(true)  --| `windowsAccount account` Writes the current Windows account as DOMAIN\\name. It's empty if Windows can't supply the name or it doesn't fit.
   --| Checks the current Windows access token for an enabled group. Use a qualified group name or a numeric SID like "S-1-1-0". The bool is true if enabled, false if absent or disabled, and err if the lookup or check fails. This isn't a live directory query.
   addCommand state,"inGroup",(4,3),(false,true)  --| `inGroup "DOMAIN\\Readers",member`
   --| Opens one Windows HTTP.sys listener with "kerberos" or "negotiate". Needs a bound TLS certificate and permission to register the URL prefix. The bool says if it opened.
   addCommand state,"httpsListen",(4,4,3),(false,false,true)  --| `httpsListen "https://app.example.org:8443/","kerberos",ok`
-  --| Waits 0 to 60000 milliseconds for one request. True means an authenticated GET is waiting for a reply. The target includes the query. False means timeout or an automatically handled request, including a sign-in challenge. Errors give err.
+  --| Waits 0–60000 ms for an authenticated GET. The target includes the query. Returns `true` when a reply is required, `false` on timeout or automatic handling, and `err` on failure.
   addCommand state,"httpsGet",(0,4,3),(false,true,true)  --| `httpsGet 5000,target,ready`
-  --| Like inGroup for the authenticated caller between a successful httpsGet and httpsReply. Without a caller it gives err.
+  --| Checks the authenticated caller's group membership between `httpsGet` and `httpsReply`. Returns `err` without a pending caller.
   addCommand state,"callerInGroup",(4,3),(false,true)  --| `callerInGroup "DOMAIN\\Readers",allowed`
-  --| Replies once with a status from 200 to 599 and up to 65536 characters. The bool says if it was sent. Ends the caller check even if sending fails.
+  --| Sends one response with status 200–599 and up to 65536 characters. Returns the send status and always clears caller state.
   addCommand state,"httpsReply",(0,4,3),(false,false,true)  --| `httpsReply 200,"hello",ok`
-  addCommand state,"httpsClose",noTypes,noChanges  --| `httpsClose` Stops the listener and forgets any pending caller.
+  addCommand state,"httpsClose",noTypes,noChanges  --| `httpsClose` Closes the listener and discards pending caller state.
   --| HTTPS with the current Windows account. Use "kerberos" for Kerberos only or "negotiate" to let Windows use NTLM too. Use only trusted DNS hosts. The fifth argument is the body. Redirects aren't followed. The status is an HTTP code or err.
   addCommand state,"authRequest",(4,4,4,4,4,4,0),(false,false,false,false,false,true,true)  --| `authRequest "GET","kerberos","api.example.org","/users","",answer,status`
-  --| Reads an image into rows of int colors, just like d uses. PNG, JPEG, GIF and BMP (including black and white) work. Fully transparent pixels become null. If it doesn't fit or can't be read, ok is false and the array is empty.
+  --| Decodes PNG, JPEG, GIF or BMP (including 1-bit BMP) into integer pixel rows. Fully transparent pixels become `null`. Failure or insufficient capacity clears the array and sets `ok` to `false`.
   addCommand state,"readImage",(4,6,3),(false,true,true)  --| `readImage "tile.png",pixels,ok`
-  addCommand state,"sinCos",(1,1,1),(false,true,true)  --| `sinCos radians,sine,cosine` Gives the sine and cosine of a float angle in radians. Both answers are floats.
-  --| Asks a website for something. First comes what to do, like `"GET"` or `"POST"`, then `"https"` or `"http"`, the site and the endpoint. `headers` and `text` get sent along, and `""` is for none. Each header is a line, like `"X-Key: 5\nAccept: text/plain"`. A site can have a port, like `"localhost:8080"`. What it says goes in `answer`. If it doesn't all fit, the rest is left out. `status` is the site's number for how it went: 200 is good, 404 is not found, and 301 or 302 is a page that moved, which isn't followed. It's `err` if there was no answer, it got cut off or it took more than a minute.
+  addCommand state,"sinCos",(1,1,1),(false,true,true)  --| `sinCos radians,sine,cosine` Computes sine and cosine of an angle in radians. Both outputs are floats.
+  --| Sends an HTTP or HTTPS request. The host may include a port. Separate headers with newlines. Use empty strings for omitted headers or body. Returns the HTTP status without following redirects. Failure, truncation or a 60-second timeout yields `err`.
   addCommand state,"webRequest",(4,4,4,4,4,4,4,0),(false,false,false,false,false,false,true,true)  --| `webRequest "GET","https","api.site.com","/users",headers,text,answer,status`
   addCommand state,"cls",noTypes,noChanges  --| `cls` Clears the terminal.
   addCommand state,"z",(0),(false)  --| `z 100` Pauses for 100 milliseconds.
-  addCommand state,"k",(2),(true)  --| `k letter` Puts the key being pressed in `letter`, or `err` if there isn't one. Works in the terminal and in a window.
-  --| Opens a window that's 320 pixels wide and 200 high. Small ones are shown bigger. The picture stretches with the window, and F11 makes it fill the whole screen. Closing it ends the program.
+  addCommand state,"k",(2),(true)  --| `k letter` Reads a keypress from the console or window. Returns `err` if none is pending.
+  --| Creates a resizable window with a scaled pixel buffer. F11 toggles fullscreen. Closing the window exits the program.
   addCommand state,"g",(4,0,0),(false,false,false)  --| `g "my game",320,200`
-  --| Shows a picture in the window. `pixels` is rows of colors, like `[[int,320],200]`, and `pixels[y][x]` is one pixel. It's at most 60 pictures a second, so a loop with 600 turns takes 10 seconds.
+  --| Displays RGB rows indexed by `pixels[y][x]` at up to 60 frames per second.
   addCommand state,"d",(6),(false)  --| `d pixels`
   --| `walking` is `true` while that key is down in the window, and more than one key can be down at once. The other keys have names: `"left"`, `"right"`, `"up"`, `"down"`, `"space"`, `"shift"`, `"ctrl"`, `"alt"`, `"enter"`, `"tab"`, `"backspace"` and `"escape"`. A quick tap counts too.
   addCommand state,"h",(4,3),(false,true)  --| `h "w",walking`
-  --| How far the mouse moved since the last time you asked, right and down. `click` is `true` while the left button is down. The window hides the mouse and holds on to it. Escape lets it go, and clicking the window takes it back.
+  --| Reports relative motion (positive right and down) and left-button state. Escape releases pointer capture. Click to recapture.
   addCommand state,"m",(0,0,3),(true,true,true)  --| `m moveX,moveY,click`
   addCommand state,"c",(0,0,0,0),(false,false,false,true)  --| `c 255,128,0,orange` Mixes a color from red, green and blue, and puts it in `orange`, an `int`. Each one goes from 0 to 255.
 setUp state::compiler:  --| fills in what the language starts with
@@ -8136,12 +7973,8 @@ setUp state::compiler:  --| fills in what the language starts with
   s state.wordStarts[4000]=null,state.parts[2].kind=0
   addByteTable state
   addInstructions state
-  newType state,(0,0,0,0,4,true,null,"int"),place
-  newType state,(0,1,0,0,4,true,null,"float"),place
-  newType state,(0,2,0,0,4,true,null,"char"),place
-  newType state,(0,3,0,0,4,true,null,"bool"),place
-  plainType state,"[char]",place
-  plainType state,"[[int]]",place
+  map newType state,~,place ((0,0,0,0,4,true,null,"int"),(0,1,0,0,4,true,null,"float"),(0,2,0,0,4,true,null,"char"),(0,3,0,0,4,true,null,"bool"))
+  map plainType state,~,place ("[char]","[[int]]")
   addLanguage state
 --| works out the name of the file to make: prog.halt becomes prog.exe if ending is .exe
 nameOutput state::compiler,file::[char],ending::[char],name::[char]:
@@ -8191,111 +8024,38 @@ graphicsHelper state::compiler,name::[char]:
   -- Graphics helpers
   -- helper "vertex3D"  --| `vertex3D data,index,byAxis,point` Reads a float vertex. Use true for data[axis][index] or false for data[index][axis].
   i name="vertex3D" graphicsLine state,"vertex3D data::[[float]],index::int,byAxis::bool,point::[float]:"
-    graphicsLine state,"  s temp#[float,5]"
-    graphicsLine state,"  i index<0|index=err|index=null|byAxis=err|byAxis=null s point=null"
-    graphicsLine state,"    HALT"
-    graphicsLine state,"  i byAxis foreach axis in 0..5:"
-    graphicsLine state,"      i axis<data.len&index<data[axis].len s temp[axis]=data[axis][index]"
-    graphicsLine state,"  e i index<data.len s temp=data[index]"
-    graphicsLine state,"  s point=temp"
+    map graphicsLine state,~ ("  s temp#[float,5]","  i index<0|index=err|index=null|byAxis=err|byAxis=null s point=null","    HALT","  i byAxis foreach axis in 0..5:","      i axis<data.len&index<data[axis].len s temp[axis]=data[axis][index]","  e i index<data.len s temp=data[index]","  s point=temp")
   -- helper "store3D"  --| `store3D data,index,byAxis,point` Writes a vertex using the same two layouts as vertex3D.
   i name="store3D" graphicsLine state,"store3D data::[[float]],index::int,byAxis::bool,point::[float]:"
-    graphicsLine state,"  s temp=point#[float,5]"
-    graphicsLine state,"  i index<0|index=err|index=null|byAxis=err|byAxis=null HALT"
-    graphicsLine state,"  i byAxis i data.max<temp.len|index>=data[0].max HALT"
-    graphicsLine state,"    foreach axis in 0..5:"
-    graphicsLine state,"      i axis<temp.len s data[axis][index]=temp[axis]"
-    graphicsLine state,"  e i index<data.max&temp.len<=data[0].max s data[index]=temp"
+    map graphicsLine state,~ ("  s temp=point#[float,5]","  i index<0|index=err|index=null|byAxis=err|byAxis=null HALT","  i byAxis i data.max<temp.len|index>=data[0].max HALT","    foreach axis in 0..5:","      i axis<temp.len s data[axis][index]=temp[axis]","  e i index<data.max&temp.len<=data[0].max s data[index]=temp")
   -- helper "rotate3D"  --| `rotate3D point,axis,radians,result` Rotates around x (0), y (1) or z (2), preserving UVs.
   i name="rotate3D" graphicsLine state,"rotate3D point::[float],axis::int,radians::float,result::[float]:"
-    graphicsLine state,"  s temp=point#[float,5]"
-    graphicsLine state,"  i axis<0|axis>2|axis=null|axis=err|temp.len<3 s result=null"
-    graphicsLine state,"    HALT"
-    graphicsLine state,"  s first=(axis+1)%3,second=(axis+2)%3#int"
-    graphicsLine state,"  s sn,cs,a=temp[first],b=temp[second]#float"
-    graphicsLine state,"  sinCos radians,sn,cs"
-    graphicsLine state,"  s temp[first]=a*cs-b*sn,temp[second]=a*sn+b*cs"
-    graphicsLine state,"  s result=temp"
+    map graphicsLine state,~ ("  s temp=point#[float,5]","  i axis<0|axis>2|axis=null|axis=err|temp.len<3 s result=null","    HALT","  s first=(axis+1)%3,second=(axis+2)%3#int","  s sn,cs,a=temp[first],b=temp[second]#float","  sinCos radians,sn,cs","  s temp[first]=a*cs-b*sn,temp[second]=a*sn+b*cs","  s result=temp")
   --| Projects toward positive z with focal length in pixels. Keeps z and UVs. Invisible points give empty results.
   -- helper "project3D"  --| `project3D point,centerX,centerY,focal,nearZ,result,visible`
   i name="project3D" graphicsLine state,"project3D point::[float],centerX::float,centerY::float,focal::float,nearZ::float,result::[float],visible::bool:"
-    graphicsLine state,"  s temp=point#[float,5]"
-    graphicsLine state,"  s visible=false"
-    graphicsLine state,"  i temp.len<3|temp[2]<=0|temp[2]<nearZ|nearZ=null|nearZ=err s result=null"
-    graphicsLine state,"    HALT"
-    graphicsLine state,"  s scale=focal/temp[2]#float"
-    graphicsLine state,"  s temp[0]=centerX+temp[0]*scale,temp[1]=centerY-temp[1]*scale"
-    graphicsLine state,"  i temp[0]=err|temp[1]=err|temp[0]=null|temp[1]=null s result=null"
-    graphicsLine state,"    HALT"
-    graphicsLine state,"  i result.max<temp.len s result=null"
-    graphicsLine state,"    HALT"
-    graphicsLine state,"  s result=temp,visible=true"
+    map graphicsLine state,~ ("  s temp=point#[float,5]","  s visible=false","  i temp.len<3|temp[2]<=0|temp[2]<nearZ|nearZ=null|nearZ=err s result=null","    HALT","  s scale=focal/temp[2]#float","  s temp[0]=centerX+temp[0]*scale,temp[1]=centerY-temp[1]*scale","  i temp[0]=err|temp[1]=err|temp[0]=null|temp[1]=null s result=null","    HALT","  i result.max<temp.len s result=null","    HALT","  s result=temp,visible=true")
   -- helper "clipNear"  --| `clipNear a,b,c,nearZ,polygon` Clips a triangle before projection. Use four rows of five floats for the result.
   i name="clipNear" graphicsLine state,"clipNear a::[float],b::[float],c::[float],nearZ::float,polygon::[[float]]:"
-    graphicsLine state,"  s corners=(a,b,c)#[[float,5],3]"
-    graphicsLine state,"  s polygon=null"
-    graphicsLine state,"  i nearZ<=0|nearZ=null|nearZ=err|polygon.max<4|polygon[0].max<5 HALT"
-    graphicsLine state,"  foreach corner in corners:"
-    graphicsLine state,"    i corner.len<3|corner[2]=null|corner[2]=err HALT"
-    graphicsLine state,"  foreach index in 0..3:"
-    graphicsLine state,"    s prev=corners[(index+2)%3],next=corners[index]#[float,5]"
-    graphicsLine state,"    i (prev[2]<nearZ&next[2]>nearZ)|(prev[2]>nearZ&next[2]<nearZ) s t=(nearZ-prev[2])/(next[2]-prev[2])#float"
-    graphicsLine state,"      s hit#[float,5]"
-    graphicsLine state,"      foreach axis in 0..5:"
-    graphicsLine state,"        i axis<prev.len&axis<next.len s hit[axis]=prev[axis]+(next[axis]-prev[axis])*t"
-    graphicsLine state,"      s hit[2]=nearZ,polygon[polygon.len]=hit"
-    graphicsLine state,"    i next[2]>=nearZ s polygon[polygon.len]=next"
+    map graphicsLine state,~ ("  s corners=(a,b,c)#[[float,5],3]","  s polygon=null","  i nearZ<=0|nearZ=null|nearZ=err|polygon.max<4|polygon[0].max<5 HALT","  foreach corner in corners:","    i corner.len<3|corner[2]=null|corner[2]=err HALT","  foreach index in 0..3:","    s prev=corners[(index+2)%3],next=corners[index]#[float,5]","    i (prev[2]<nearZ&next[2]>nearZ)|(prev[2]>nearZ&next[2]<nearZ) s t=(nearZ-prev[2])/(next[2]-prev[2])#float","      s hit#[float,5]","      foreach axis in 0..5:","        i axis<prev.len&axis<next.len s hit[axis]=prev[axis]+(next[axis]-prev[axis])*t","      s hit[2]=nearZ,polygon[polygon.len]=hit","    i next[2]>=nearZ s polygon[polygon.len]=next")
   -- helper "affine"  --| `affine a,b,c,wa,wb,wc,params,u,v` Interpolates texture coordinates with screen weights.
   i name="affine" graphicsLine state,"affine a::[float],b::[float],c::[float],wa::float,wb::float,wc::float,params::[float],u::float,v::float:"
     graphicsLine state,"  s u=a[3]*wa+b[3]*wb+c[3]*wc,v=a[4]*wa+b[4]*wb+c[4]*wc"
   -- helper "perspective"  --| `perspective a,b,c,wa,wb,wc,params,u,v` Interpolates texture coordinates using the reciprocal depth at each corner.
   i name="perspective" graphicsLine state,"perspective a::[float],b::[float],c::[float],wa::float,wb::float,wc::float,params::[float],u::float,v::float:"
-    graphicsLine state,"  s pa=wa/a[2],pb=wb/b[2],pc=wc/c[2]#float"
-    graphicsLine state,"  s sum=pa+pb+pc#float"
-    graphicsLine state,"  s u=(a[3]*pa+b[3]*pb+c[3]*pc)/sum,v=(a[4]*pa+b[4]*pb+c[4]*pc)/sum"
+    map graphicsLine state,~ ("  s pa=wa/a[2],pb=wb/b[2],pc=wc/c[2]#float","  s sum=pa+pb+pc#float","  s u=(a[3]*pa+b[3]*pb+c[3]*pc)/sum,v=(a[4]*pa+b[4]*pb+c[4]*pc)/sum")
   -- helper "sampleTexture"  --| `sampleTexture image,u,v,color` Reads a color using normalized coordinates clamped to the image, starting at the top left.
   i name="sampleTexture" graphicsLine state,"sampleTexture image::[[int]],u::float,v::float,color::int:"
-    graphicsLine state,"  s color=null"
-    graphicsLine state,"  i image.len=0|u=null|v=null|u=err|v=err HALT"
-    graphicsLine state,"  s xPos,yPos#int"
-    graphicsLine state,"  toInt v*image.len,yPos"
-    graphicsLine state,"  s:v<=0 yPos=0"
-    graphicsLine state,"  s:v>=1 yPos=image.len-1"
-    graphicsLine state,"  i image[yPos].len=0 HALT"
-    graphicsLine state,"  toInt u*image[yPos].len,xPos"
-    graphicsLine state,"  s:u<=0 xPos=0"
-    graphicsLine state,"  s:u>=1 xPos=image[yPos].len-1"
-    graphicsLine state,"  s color=image[yPos][xPos]"
+    map graphicsLine state,~ ("  s color=null","  i image.len=0|u=null|v=null|u=err|v=err HALT","  s xPos,yPos#int","  toInt v*image.len,yPos","  s:v<=0 yPos=0","  s:v>=1 yPos=image.len-1","  i image[yPos].len=0 HALT","  toInt u*image[yPos].len,xPos","  s:u<=0 xPos=0","  s:u>=1 xPos=image[yPos].len-1","  s color=image[yPos][xPos]")
   -- helper "weights3D"  --| `weights3D a,b,c,px,py,wa,wb,wc` Computes barycentric weights at a projected point.
   i name="weights3D" graphicsLine state,"weights3D a::[float],b::[float],c::[float],px::float,py::float,wa::float,wb::float,wc::float:"
-    graphicsLine state,"  s det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1])#float"
-    graphicsLine state,"  s wa=((b[1]-c[1])*(px-c[0])+(c[0]-b[0])*(py-c[1]))/det"
-    graphicsLine state,"  s wb=((c[1]-a[1])*(px-c[0])+(a[0]-c[0])*(py-c[1]))/det"
-    graphicsLine state,"  s wc=1.0-wa-wb"
+    map graphicsLine state,~ ("  s det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1])#float","  s wa=((b[1]-c[1])*(px-c[0])+(c[0]-b[0])*(py-c[1]))/det","  s wb=((c[1]-a[1])*(px-c[0])+(a[0]-c[0])*(py-c[1]))/det","  s wc=1.0-wa-wb")
   -- helper "pixelRange"  --| `pixelRange first,second,third,size,low,high` Finds the screen bounds of one axis, excluding high.
   i name="pixelRange" graphicsLine state,"pixelRange first::float,second::float,third::float,size::int,low::int,high::int:"
-    graphicsLine state,"  s small=first,big=first#float"
-    graphicsLine state,"  s:second<small small=second"
-    graphicsLine state,"  s:third<small small=third"
-    graphicsLine state,"  s:second>big big=second"
-    graphicsLine state,"  s:third>big big=third"
-    graphicsLine state,"  s:small<0 small=0"
-    graphicsLine state,"  s:big<0 big=0"
-    graphicsLine state,"  s:small>size small=size"
-    graphicsLine state,"  s:big>size big=size"
-    graphicsLine state,"  toInt small,low"
-    graphicsLine state,"  toInt big,high"
-    graphicsLine state,"  s:high<size high=high+1"
+    map graphicsLine state,~ ("  s small=first,big=first#float","  s:second<small small=second","  s:third<small small=third","  s:second>big big=second","  s:third>big big=third","  s:small<0 small=0","  s:big<0 big=0","  s:small>size small=size","  s:big>size big=size","  toInt small,low","  toInt big,high","  s:high<size high=high+1")
   -- helper "transform3D"  --| `transform3D point,matrix,result` Transforms a vertex with three rows of four floats, including translation in column four.
   i name="transform3D" graphicsLine state,"transform3D point::[float],matrix::[[float]],result::[float]:"
-    graphicsLine state,"  s temp=point#[float,5]"
-    graphicsLine state,"  i temp.len<3|matrix.len<3 s result=null"
-    graphicsLine state,"    HALT"
-    graphicsLine state,"  foreach row in 0..3:"
-    graphicsLine state,"    i matrix[row].len<4 s result=null"
-    graphicsLine state,"      HALT"
-    graphicsLine state,"    s temp[row]=matrix[row][0]*point[0]+matrix[row][1]*point[1]+matrix[row][2]*point[2]+matrix[row][3]"
-    graphicsLine state,"  s result=temp"
+    map graphicsLine state,~ ("  s temp=point#[float,5]","  i temp.len<3|matrix.len<3 s result=null","    HALT","  foreach row in 0..3:","    i matrix[row].len<4 s result=null","      HALT","    s temp[row]=matrix[row][0]*point[0]+matrix[row][1]*point[1]+matrix[row][2]*point[2]+matrix[row][3]","  s result=temp")
 --| Specialize once per mapper and depth choice. A direct call keeps the callback in the call graph.
 triangleBody state::compiler,name::[char],mapper::[char],depth::bool:
   --| Draws three projected vertices. Pass null to skip depth testing. The mapper is affine, perspective or your own subroutine. The float parameters are optional. For solid color replace image,mapper,params with a color.
@@ -8306,26 +8066,15 @@ triangleBody state::compiler,name::[char],mapper::[char],depth::bool:
   concat text,"a::[float],b::[float],c::[float],"
   i mapper="none" concat text,"color::int:"
   e concat text,"image::[[int]],params::[float]:"
-  graphicsLine state,text
-  graphicsLine state,"  i a.len<3|b.len<3|c.len<3|a[2]<=0|b[2]<=0|c[2]<=0 HALT"
-  graphicsLine state,"  i a[2]=err|a[2]=null|b[2]=err|b[2]=null|c[2]=err|c[2]=null HALT"
-  graphicsLine state,"  i screen.max>32768|screen[0].max>32768 HALT"
+  map graphicsLine state,~ (text,"  i a.len<3|b.len<3|c.len<3|a[2]<=0|b[2]<=0|c[2]<=0 HALT","  i a[2]=err|a[2]=null|b[2]=err|b[2]=null|c[2]=err|c[2]=null HALT","  i screen.max>32768|screen[0].max>32768 HALT")
   graphicsLine:depth state,"  i depths.max<screen.max|depths[0].max<screen[0].max HALT"
-  graphicsLine state,"  s x0,x1,y0,y1#int"
-  graphicsLine state,"  pixelRange a[0],b[0],c[0],screen[0].max,x0,x1"
-  graphicsLine state,"  pixelRange a[1],b[1],c[1],screen.max,y0,y1"
-  graphicsLine state,"  foreach row in y0..y1 32768:"
-  graphicsLine state,"    foreach col in x0..x1 32768:"
-  graphicsLine state,"      s wa,wb,wc#float"
-  graphicsLine state,"      weights3D a,b,c,col+0.5,row+0.5,wa,wb,wc"
-  graphicsLine state,"      i wa>=0&wb>=0&wc>=0 s z=1.0/(wa/a[2]+wb/b[2]+wc/c[2])#float"
+  map graphicsLine state,~ ("  s x0,x1,y0,y1#int","  pixelRange a[0],b[0],c[0],screen[0].max,x0,x1","  pixelRange a[1],b[1],c[1],screen.max,y0,y1","  foreach row in y0..y1 32768:","    foreach col in x0..x1 32768:","      s wa,wb,wc#float","      weights3D a,b,c,col+0.5,row+0.5,wa,wb,wc","      i wa>=0&wb>=0&wc>=0 s z=1.0/(wa/a[2]+wb/b[2]+wc/c[2])#float")
   graphicsLine:depth state,"        i z>0&(depths[row][col]=null|z<depths[row][col]) s pixel=null#int"
   graphicsLine:depth=false state,"        i z>0 s pixel=null#int"
   graphicsLine:mapper="none" state,"          s pixel=color"
   graphicsLine:mapper!="none" state,"          s u,v#float"
   i mapper!="none" s text="          "
-    concat text,mapper
-    concat text," a,b,c,wa,wb,wc,params,u,v"
+    map concat text,~ (mapper," a,b,c,wa,wb,wc,params,u,v")
     graphicsLine state,text
   graphicsLine:mapper!="none" state,"          sampleTexture image,u,v,pixel"
   graphicsLine state,"          i pixel!=null&pixel!=err s screen[row][col]=pixel"
@@ -8372,8 +8121,7 @@ bindTriangle state::compiler,line::line,mappers::[[char,60]],withDepth::[bool],n
     s mappers[at]=mapper,withDepth[at]=depth,names[at]=name
     triangleBody state,name,mapper,depth
   s text=names[at]
-  addText state,text," "
-  addText state,text,parts[0]
+  map addText state,text,~ (" ",parts[0])
   foreach part in 1..6:
     i part!=1|depth addText state,text,","
       addText state,text,parts[part]
@@ -8403,8 +8151,7 @@ prepareGraphics state::compiler:
   addGraphics state
   HALT:state.failed|state.lines.len=original|state.firstTest=null
   reverseLines state,state.firstTest,original
-  reverseLines state,original,state.lines.len
-  reverseLines state,state.firstTest,state.lines.len
+  map reverseLines state,~,state.lines.len (original,state.firstTest)
   s finish=state.lines.len#int
   foreach index in state.firstTest..finish 50000:
     s state.lines[index].place=index
