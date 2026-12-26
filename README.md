@@ -309,7 +309,7 @@ Then run it. Anything after its name goes to `main`:
 ./haltron.exe hello.halt cost
 ```
 
-It has the worst case of every subroutine with constants, like `O(5n)` instead of `O(n)`, the bound of each variable, and the max ops, runs and share of each line, colored by share. Every loop and self-call has a limit, so every bound is a hard limit. [Report for the compiler](https://larzp123.github.io/HaltTron/cost.html).
+It has the worst case of every subroutine with constants, like `O(5 × rows × columns)` using the names in your code, the bound of each variable, and the max ops, runs and share of each line, colored by share. Every loop and self-call has a limit, so every bound is a hard limit. [Report for the compiler](https://larzp123.github.io/HaltTron/cost.html).
 
 The compiler is written in Haltron and compiles itself. It writes the machine code into an exe, and leaves out every check it can prove isn't needed: for `null` and `err`, for positions outside an array, for growing one, and for a call limit that can't be reached. The lines of a short subroutine go straight into the ones that call it, what stays the same in a loop is worked out once before it, and simple loops do four turns at once.
 

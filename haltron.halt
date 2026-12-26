@@ -473,7 +473,8 @@ amount:
   most::float
   --| false if most is a guess
   isKnown::bool
-  --| how it's shown, like n
+  --| use the full name or path in text, otherwise use a short label for an expression
+  useName::bool
   letter::[char,60]
 
 --| part of a cost, like the 5n in 5n+3
@@ -7431,7 +7432,7 @@ keepBiggest state::compiler,to::cost,from::cost:
 --| finds an amount in a subroutine, or adds it
 findAmount state::compiler,text::[char],root::int,most::float,sub::int,place::int:
   s new #amount
-  s new=(state.amounts.len,text,sub,root,most,true,"")
+  s new=(state.amounts.len,text,sub,root,most,true,false,"")
   i most=0 s new.most=1000,new.isKnown=false
   foreach amount in state.amounts:
     i amount.sub=sub&amount.root=root&amount.most=new.most&amount.text=new.text s place=amount.place
@@ -7886,17 +7887,21 @@ isInside small::[int],big::[int],yes::bool:
     s:at<small.len&small[at]=place at=at+1
   s yes=at=small.len&small.len<big.len
 
---| picks a letter for an amount, like n
-pickLetter state::compiler,amount::amount:
+--| keeps names and paths like rows or data[].len, with letters for other expressions
+pickLabel state::compiler,amount::amount:
   s letter #[char,60]
-  s taken #bool
-  i amount.letter!="" HALT
-  -- something with a name of one letter keeps it
-  s:amount.text.len=1 letter=amount.text
-  foreach next in "?nmkjabcdfghpqrtuvwxyzABCDEFGHJKMNPQRSTUVWXYZ":
-    -- ? is for its own name, if that's one letter
-    s:next!='?' letter="",letter[0]=next
-    s taken=letter=""
+  s taken,yes #bool
+  i amount.useName|amount.letter!="" HALT
+  s amount.useName=amount.text!=""
+  foreach part in amount.text:
+    isName part,yes
+    s:yes=false&part!='.'&part!='['&part!=']' amount.useName=false
+  -- The same path can occur with two different bounds. Keep the labels distinct.
+  i amount.useName foreach other in state.amounts:
+      s:other.sub=amount.sub&other.useName&other.place!=amount.place&other.text=amount.text amount.useName=false
+    i amount.useName HALT
+  foreach next in "nmkjabcdfghpqrtuvwxyzABCDEFGHJKMNPQRSTUVWXYZ":
+    s letter="",letter[0]=next,taken=false
     foreach other in state.amounts:
       s:other.sub=amount.sub&(other.letter=letter|other.text=letter&other.place!=amount.place) taken=true
     i taken=false s amount.letter=letter
@@ -7904,20 +7909,27 @@ pickLetter state::compiler,amount::amount:
   s amount.letter="n"
   addNumber amount.letter,amount.place
 
---| adds the little number after a letter, like in n^2, if it isn't 1
+--| writes the same label in formulas and the list of bounds
+addLabel state::compiler,amount::amount:
+  i amount.useName addShown state,amount.text
+  e addShown state,amount.letter
+
+--| adds the little number after a factor, like in rows^2, if it isn't 1
 addPower state::compiler,power::int:
   i power>1 fillIn state,state.file,"<sup>$</sup>",(""),(power)
 
 --| adds one part of a cost, like 5nm
 addPart state::compiler,term::term:
   s last=-1,power=1 #int
-  i term.count!=1|term.power!=0|term.amounts.len=0 addAbout state,term.count,term.power
+  s hasFactor=term.count!=1|term.power!=0|term.amounts.len=0 #bool
+  i hasFactor addAbout state,term.count,term.power
   foreach place in term.amounts:
     i place=last s power=power+1
     e addPower state,power
-      pickLetter state,state.amounts[place]
-      addShown state,state.amounts[place].letter
-      s power=1,last=place
+      i hasFactor concat state.file," &times; "
+      pickLabel state,state.amounts[place]
+      addLabel state,state.amounts[place]
+      s power=1,last=place,hasFactor=true
   addPower state,power
 
 --| adds a cost, like 5n + 12, with the biggest part first. onlyMain: leave out what hardly matters when things get
@@ -7946,16 +7958,16 @@ addFormula state::compiler,from::cost,onlyMain::bool:
       s isFirst=false,used[best]=true
   i isFirst concat state.file,"0"
 
---| adds what each letter in a cost means
+--| adds what each label in a cost means
 addMeanings state::compiler,sub::int:
   s isFirst=true #bool
   foreach amount in state.amounts:
-    i amount.sub=sub&amount.letter!="" i isFirst concat state.file,"<ul>\n"
+    i amount.sub=sub&(amount.useName|amount.letter!="") i isFirst concat state.file,"<ul>\n"
       s isFirst=false
       concat state.file,"<li><b>"
-      addShown state,amount.letter
+      addLabel state,amount
       concat state.file,"</b>"
-      i amount.text!=amount.letter concat state.file," = <code>"
+      i amount.useName=false concat state.file," = <code>"
         addShown state,amount.text
         concat state.file,"</code>"
       concat state.file," â‰¤ "
@@ -7964,11 +7976,11 @@ addMeanings state::compiler,sub::int:
       concat state.file,"</li>\n"
   i isFirst=false concat state.file,"</ul>\n"
 
---| picks a letter for everything in a cost
-pickLetters state::compiler,from::cost:
+--| picks a label for everything in a cost
+pickLabels state::compiler,from::cost:
   foreach term in from.terms:
     foreach place in term.amounts:
-      pickLetter state,state.amounts[place]
+      pickLabel state,state.amounts[place]
 
 --| how many percent a number is of another
 addPercent part::float,partZeros::int,whole::float,wholeZeros::int,percent::int:
@@ -8027,13 +8039,13 @@ addSubCost state::compiler,sub::subroutine,starts::[int]:
   i sub.limit!="" concat state.file,"<p>Call limit: <code>"
     addShown state,sub.limit
     concat state.file,"</code> (included)</p>\n"
-  -- the letters get picked here, so they can go above the table
-  pickLetters state,total
+  -- the labels get picked here, so they can go above the table
+  pickLabels state,total
   foreach line in state.lines[sub.line+1..state.lines[sub.line].end]:
     useMost state,sub.place,state.lineCosts[line.place]
     useMost state,sub.place,state.lineRuns[line.place]
-    pickLetters state,state.lineCosts[line.place]
-    pickLetters state,state.lineRuns[line.place]
+    pickLabels state,state.lineCosts[line.place]
+    pickLabels state,state.lineRuns[line.place]
   addMeanings state,sub.place
   concat state.file,"<table><thead><tr><th>Line</th><th>Code</th><th>Ops</th><th>Runs</th><th>Total</th><th>%</th></tr></thead><tbody>\n"
   fillIn state,state.file,"<tr><td>$</td><td><code>",(""),(state.lines[sub.line].number)
@@ -8062,7 +8074,7 @@ makePage state::compiler:
   concat state.file,"body{max-width:70rem;margin:0 auto;padding:1rem;font:16px/1.5 system-ui}\n"
   concat state.file,"code{font-family:Consolas,Menlo,monospace;white-space:pre-wrap}td code{display:block;overflow-wrap:anywhere}a{color:light-dark(#0b5cad,#7db7ff)}\n"
   concat state.file,"h2{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}h2 span{margin-left:.5rem;font-weight:normal}td a{color:inherit}.model td{text-align:left;white-space:normal}.model code{display:inline}.model td:first-child{white-space:nowrap}\n"
-  concat state.file,"table{border-collapse:collapse;width:100%}th,td{padding:.2rem .6rem;text-align:right;vertical-align:top}th:nth-child(2),td:nth-child(2){text-align:left;min-width:12rem}td:nth-child(n+3){max-width:16rem}td:last-child{white-space:nowrap}\n"
+  concat state.file,"table{border-collapse:collapse;width:100%}th,td{padding:.2rem .6rem;text-align:right;vertical-align:top}th:nth-child(2),td:nth-child(2){text-align:left;min-width:12rem}td:nth-child(n+3){max-width:16rem;overflow-wrap:anywhere}h2,p,li{overflow-wrap:anywhere}td:last-child{white-space:nowrap}\n"
   concat state.file,"thead{border-bottom:1px solid var(--line)}tbody tr{background:rgb(230 70 20/calc(var(--heat)*.6%))}\n"
   concat state.file,"@media(max-width:800px){table{display:block;overflow:auto}}\n</style>\n</head>\n<body>\n<h1>Costs: "
   addShown state,state.fileName

@@ -1457,6 +1457,26 @@ buildingProgram:
     s start[start.len]=letter
   a state.error=""&start="<!doctype html>" "the page with the costs starts with ",start
 
+costNames:
+  s state #compiler
+  s at #int
+  s state.fileName="x.halt",state.source="grid rows::int,columns::int:\n  foreach y in 0..rows 50:\n    foreach x in 0..columns 100:\n      w x\nsay message::[char]:\n  w message\nmain:\n  grid 3,4\n  say \"hi\"\n"
+  setUp state
+  readLines state
+  compileLines state
+  showCosts state
+  a state.error="" "cost page failed: ",state.error
+  find state.file,"O(2 &times; rows &times; columns)",0,at
+  a at>=0 "summary should use both parameter names"
+  find state.file,"<span>O(2 &times; rows &times; columns)",0,at
+  a at>=0 "subroutine heading should match the summary"
+  find state.file,"<td>rows &times; columns</td>",0,at
+  a at>=0 "line costs should use the same names"
+  find state.file,"<li><b>rows</b>",0,at
+  a at>=0 "the list of bounds should use the parameter name"
+  find state.file,"O(message.len)",0,at
+  a at>=0 "array parameters should keep .len"
+
 callLimits:
   s state #compiler
   s state.fileName="x.halt",state.source="fits n::int 200:\n  i n>1 fits n-1\n    fits n-2\nstops n::int 60:\n  i n>1 stops n-1\n    stops n-2\nmain:\n  fits 8\n  stops 8\n"
