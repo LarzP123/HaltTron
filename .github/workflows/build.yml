@@ -42,6 +42,7 @@ jobs:
       - uses: codecov/codecov-action@v7
         with:
           files: haltron.coverage.txt
+          fail_ci_if_error: true
           disable_search: true
           override_commit: ${{ steps.short.outputs.commit }}
           # GitHub can't sign in for a pull request from someone's copy of the repo. Codecov takes those without it
